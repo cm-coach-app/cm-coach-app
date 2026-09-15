@@ -685,7 +685,7 @@
         '<input class="mini-input ex-series" data-id="' + ex.id + '" type="number" min="1" value="' + (t && t.target_series != null ? t.target_series : '') + '" placeholder="séries" style="width:64px;text-align:center;">' +
         '<input class="mini-input ex-reps" data-id="' + ex.id + '" type="number" value="' + (t && t.target_reps != null ? t.target_reps : '') + '" placeholder="reps" style="width:64px;text-align:center;">' +
         '<input class="mini-input ex-charge" data-id="' + ex.id + '" type="number" step="0.5" value="' + (t && t.target_charge != null ? t.target_charge : '') + '" placeholder="kg" style="width:70px;text-align:center;">' +
-        '<input class="mini-input ex-rest" data-id="' + ex.id + '" type="text" value="' + esc(t && t.target_rest != null ? t.target_rest : '') + '" placeholder="repos' + (sColor ? ' (commun)' : '') + '" style="width:' + (sColor ? '100' : '80') + 'px;text-align:center;">' +
+        '<input class="mini-input ex-rest" data-id="' + ex.id + '" type="text" value="' + esc(ex.rest_time != null ? ex.rest_time : '') + '" placeholder="repos' + (sColor ? ' (commun)' : '') + '" style="width:' + (sColor ? '100' : '80') + 'px;text-align:center;">' +
         '<input class="mini-input ex-superset-label" list="superset-labels" data-id="' + ex.id + '" type="text" value="' + esc(ex.superset_label || '') + '" placeholder="Superset : nom du partenaire" style="width:170px;text-align:center;">' +
         '</div>' +
         '<input class="mini-input ex-youtube" data-id="' + ex.id + '" type="url" value="' + esc(ex.youtube_url || '') + '" placeholder="Lien YouTube (optionnel)" style="font-size:11.5px;">' +
@@ -698,47 +698,49 @@
       '<div class="mini-field"><label>Séries</label><input class="new-ex-series" type="number" min="1" style="width:70px;"></div>' +
       '<div class="mini-field"><label>Reps cible (S' + currentWeek + ')</label><input class="new-ex-reps" type="number" style="width:90px;"></div>' +
       '<div class="mini-field"><label>Charge (kg)</label><input class="new-ex-charge" type="number" step="0.5" style="width:80px;"></div>' +
-      '<div class="mini-field"><label>Repos</label><input class="new-ex-rest" type="text" placeholder="Ex: 1\'30" style="width:90px;"></div>' +
+      '<div class="mini-field"><label>Repos (toutes semaines)</label><input class="new-ex-rest" type="text" placeholder="Ex: 1\'30" style="width:90px;"></div>' +
       '<div class="mini-field"><label>Superset : nom du partenaire</label><input class="new-ex-superset-label" list="superset-labels" type="text" placeholder="Ex: Goblet squat" style="width:170px;"></div>' +
       '<div class="mini-field" style="flex:1;min-width:160px;"><label>Lien YouTube (optionnel)</label><input class="new-ex-youtube" type="url" placeholder="https://youtube.com/..."></div>' +
       '<button class="btn add-ex-btn" style="padding:9px 16px;">+ Ajouter</button></div>';
     body.innerHTML = html;
 
-    body.querySelectorAll('.ex-series, .ex-reps, .ex-charge, .ex-rest').forEach(function(input){
+    body.querySelectorAll('.ex-series, .ex-reps, .ex-charge').forEach(function(input){
       input.addEventListener('change', async function(){
         const id = this.dataset.id;
         const seriesInput = body.querySelector('.ex-series[data-id="' + id + '"]');
         const repsInput = body.querySelector('.ex-reps[data-id="' + id + '"]');
         const chargeInput = body.querySelector('.ex-charge[data-id="' + id + '"]');
-        const restInput = body.querySelector('.ex-rest[data-id="' + id + '"]');
         const series = seriesInput.value === '' ? null : parseInt(seriesInput.value, 10);
         const reps = repsInput.value === '' ? null : parseInt(repsInput.value, 10);
         const charge = chargeInput.value === '' ? null : parseFloat(chargeInput.value);
-        const rest = restInput.value.trim() === '' ? null : restInput.value.trim();
         const { error } = await supabaseClient.from('exercise_targets').upsert(
-          { exercise_id: id, week: currentWeek, target_series: series, target_reps: reps, target_charge: charge, target_rest: rest },
+          { exercise_id: id, week: currentWeek, target_series: series, target_reps: reps, target_charge: charge },
           { onConflict: 'exercise_id,week' }
         );
         if (error) { toast(error.message, true); return; }
+        toast('Mis à jour.');
+        if (onUpdate && this.classList.contains('ex-series')) await onUpdate();
+      });
+    });
+
+    body.querySelectorAll('.ex-rest').forEach(function(input){
+      input.addEventListener('change', async function(){
+        const id = this.dataset.id;
+        const rest = this.value.trim() === '' ? null : this.value.trim();
+        const { error } = await supabaseClient.from('exercises').update({ rest_time: rest }).eq('id', id);
+        if (error) { toast(error.message, true); return; }
         const ex = exerciseById(id);
-        if (ex && this.classList.contains('ex-rest')) {
+        if (ex) {
+          ex.rest_time = rest;
           const mates = groupFor(ex).filter(function(e){ return e.id !== id; });
           for (const mate of mates) {
-            const pt = targetFor(mate.id);
-            await supabaseClient.from('exercise_targets').upsert(
-              { exercise_id: mate.id, week: currentWeek,
-                target_series: pt && pt.target_series != null ? pt.target_series : null,
-                target_reps: pt && pt.target_reps != null ? pt.target_reps : null,
-                target_charge: pt && pt.target_charge != null ? pt.target_charge : null,
-                target_rest: rest },
-              { onConflict: 'exercise_id,week' }
-            );
+            await supabaseClient.from('exercises').update({ rest_time: rest }).eq('id', mate.id);
+            mate.rest_time = rest;
             const mateRestInput = body.querySelector('.ex-rest[data-id="' + mate.id + '"]');
             if (mateRestInput) mateRestInput.value = rest || '';
           }
         }
-        toast('Mis à jour.');
-        if (onUpdate && this.classList.contains('ex-series')) await onUpdate();
+        toast('Repos enregistré pour toutes les semaines.');
       });
     });
 
@@ -798,10 +800,10 @@
       const youtubeUrl = body.querySelector('.new-ex-youtube').value.trim() || null;
       if (!name) { toast('Donne un nom à l\'exercice.', true); return; }
       const order = (exercises ? exercises.length : 0) + 1;
-      const { data: newEx, error } = await supabaseClient.from('exercises').insert({ session_id: session.id, name: name, exercise_order: order, youtube_url: youtubeUrl, superset_label: supersetLabel, muscle_groups: muscleGroups.length ? muscleGroups : null }).select().single();
+      const { data: newEx, error } = await supabaseClient.from('exercises').insert({ session_id: session.id, name: name, exercise_order: order, youtube_url: youtubeUrl, superset_label: supersetLabel, muscle_groups: muscleGroups.length ? muscleGroups : null, rest_time: rest }).select().single();
       if (error) { toast(error.message, true); return; }
-      if (series !== null || reps !== null || charge !== null || rest !== null) {
-        await supabaseClient.from('exercise_targets').insert({ exercise_id: newEx.id, week: currentWeek, target_series: series, target_reps: reps, target_charge: charge, target_rest: rest });
+      if (series !== null || reps !== null || charge !== null) {
+        await supabaseClient.from('exercise_targets').insert({ exercise_id: newEx.id, week: currentWeek, target_series: series, target_reps: reps, target_charge: charge });
       }
       toast('Exercice ajouté.');
       await renderExercises(body, session, onUpdate);

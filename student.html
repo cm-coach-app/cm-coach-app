@@ -512,7 +512,7 @@
       const photo = (photos || []).find(function(p){ return p.exercise_id === ex.id; });
       const seriesCount = (t && t.target_series != null) ? t.target_series : 4;
       const target = seriesCount + ' séries · ' + (t && t.target_reps != null ? t.target_reps : '?') + ' × ' + (t && t.target_charge != null ? t.target_charge + ' kg' : '—') +
-        (t && t.target_rest ? ' · repos ' + esc(t.target_rest) : '');
+        (ex.rest_time ? ' · repos ' + esc(ex.rest_time) : '');
       const sColor = supersetColor[ex.id];
       const groupMates = groupFor(ex).filter(function(e){ return e.id !== ex.id; });
       html += '<div class="sub-card"' + (sColor ? ' style="border-left:3px solid ' + sColor + ';"' : '') + '>' +
