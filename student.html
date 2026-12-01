@@ -153,34 +153,52 @@
   }
 
   const MUSCLE_GROUPS = ['Quadriceps', 'Ischio-jambiers', 'Fessiers', 'Mollets', 'Pectoraux', 'Dorsaux', 'Trapèzes', 'Lombaires', 'Épaules', 'Biceps', 'Triceps', 'Abdominaux'];
-  const MUSCLE_KEYWORDS = [
-    { groups: ['Quadriceps', 'Fessiers'], keywords: ['squat', 'gobelet squat', 'goblet squat', 'fente', 'hack squat', 'sissy squat', 'presse a cuisse', 'presse à cuisse', 'presse'] },
-    { groups: ['Quadriceps'], keywords: ['leg extension', 'quadriceps'] },
-    { groups: ['Ischio-jambiers'], keywords: ['leg curl', 'ischio'] },
-    { groups: ['Ischio-jambiers', 'Fessiers'], keywords: ['souleve de terre', 'soulevé de terre', 'deadlift', 'romanian', 'rdl', 'jambes tendues'] },
-    { groups: ['Lombaires'], keywords: ['good morning', 'hyperextension', 'lombaire', 'extension lombaire', 'back extension'] },
-    { groups: ['Fessiers'], keywords: ['fessier', 'hip thrust', 'glute'] },
-    { groups: ['Mollets'], keywords: ['mollet', 'calf'] },
-    { groups: ['Pectoraux', 'Triceps', 'Épaules'], keywords: ['developpe couche', 'développé couché', 'developpe incline', 'développé incliné', 'bench press'] },
-    { groups: ['Pectoraux'], keywords: ['pectoraux', 'ecarte', 'écarté', 'pec deck'] },
+  // Détection du groupe musculaire d'après le nom de l'exercice.
+  // Le nom est mis en minuscules sans accents ni ponctuation ; un mot-clé doit correspondre au DÉBUT d'un mot
+  // (« fente » trouve « fentes », mais « row » ne trouve plus « arrow »).
+  // Les règles sont lues dans l'ordre (du plus précis au plus général) et le mot trouvé est « consommé » pour
+  // ne pas être recompté (« leg curl » ne déclenche pas aussi « curl »).
+  // Une règle « weak » ne sert que si aucune autre règle n'a reconnu l'exercice.
+  const MUSCLE_RULES = [
+    { groups: ['Mollets'], keywords: ['mollet', 'calf', 'pointe de pied', 'pointes de pied', 'pointe des pied', 'releve de pointe', 'soleaire', 'donkey'] },
+    { groups: ['Abdominaux'], keywords: ['abdo', 'crunch', 'gainage', 'planche', 'plank', 'oblique', 'russian twist', 'mountain climber', 'releve de jambe', 'releves de jambe', 'releve de genou', 'elevation de jambe', 'elevations de jambe', 'elevation jambe', 'leg raise', 'knee raise', 'sit up', 'flexion lateral', 'side bend', 'dragon flag', 'toes to bar'] },
+    { groups: ['Lombaires'], keywords: ['good morning', 'hyperextension', 'hyper extension', 'lombaire', 'back extension', 'chaise romaine'] },
+    { groups: ['Ischio-jambiers'], keywords: ['leg curl', 'curl jambe', 'ischio', 'nordic', 'talon fesse', 'talons fesse'] },
+    { groups: ['Ischio-jambiers', 'Fessiers'], keywords: ['souleve de terre', 'sdt', 'deadlift', 'romanian', 'roumain', 'rdl', 'jambes tendues', 'jambe tendue'] },
+    { groups: ['Fessiers'], keywords: ['fessier', 'hip thrust', 'glute', 'pont fessier', 'bassin', 'abducteur', 'abduction', 'fire hydrant'] },
+    { groups: ['Fessiers'], keywords: ['kick back', 'kickback'], unless: ['triceps'] },
+    { groups: ['Quadriceps', 'Fessiers', 'Épaules'], keywords: ['thruster'] },
+    { groups: ['Quadriceps', 'Fessiers'], keywords: ['squat', 'goblet', 'gobelet', 'fente', 'presse', 'leg press', 'step up', 'montee sur banc'] },
+    { groups: ['Quadriceps'], keywords: ['leg extension', 'extension jambe', 'extension de jambe', 'quadriceps'] },
+    { groups: ['Triceps'], keywords: ['triceps', 'barre au front', 'pushdown', 'push down', 'skull crusher', 'extension nuque'] },
     { groups: ['Pectoraux', 'Triceps'], keywords: ['dips'] },
-    { groups: ['Dorsaux', 'Biceps'], keywords: ['tirage vertical', 'pulldown', 'lat pulldown', 'pull-up', 'pull up', 'chin-up', 'chin up', 'traction'] },
-    { groups: ['Dorsaux'], keywords: ['pull-over', 'pull over'] },
-    { groups: ['Trapèzes', 'Dorsaux', 'Biceps'], keywords: ['rowing', 'row', 'tirage horizontal', 'rowing barre', 'seated row', 't-bar row', 'tirage poulie basse', 'tirage buste penche', 'tirage buste penché'] },
-    { groups: ['Trapèzes'], keywords: ['shrug', 'haussement', 'face pull', 'trapeze', 'trapèze'] },
-    { groups: ['Épaules', 'Triceps'], keywords: ['developpe militaire', 'développé militaire', 'overhead press', 'shoulder press'] },
-    { groups: ['Épaules'], keywords: ['epaule', 'épaule', 'elevation', 'élévation', 'oiseau', 'shoulder'] },
-    { groups: ['Biceps'], keywords: ['curl biceps', 'curl marteau', 'biceps curl', 'biceps'] },
-    { groups: ['Triceps'], keywords: ['triceps', 'barre au front', 'pushdown', 'skull crusher'] },
-    { groups: ['Abdominaux'], keywords: ['abdo', 'crunch', 'gainage', 'planche', 'obliques', 'russian twist', 'mountain climber'] }
+    { groups: ['Épaules', 'Trapèzes'], keywords: ['face pull', 'tirage menton', 'upright row'] },
+    { groups: ['Épaules', 'Triceps'], keywords: ['developpe militaire', 'militaire', 'military', 'overhead press', 'shoulder press', 'press epaule', 'developpe epaule', 'arnold', 'push press'] },
+    { groups: ['Épaules'], keywords: ['epaule', 'shoulder', 'elevation lat', 'elevations lat', 'elevation front', 'elevations front', 'elev lat', 'lateral raise', 'side raise', 'front raise', 'lat raise', 'oiseau', 'reverse fly', 'reverse butterfly', 'rear delt', 'delto'] },
+    { groups: ['Pectoraux', 'Triceps', 'Épaules'], keywords: ['developpe couche', 'developpe incline', 'developpe decline', 'bench press', 'chest press', 'dc', 'pompe', 'push up'] },
+    { groups: ['Pectoraux'], keywords: ['pectoraux', 'pectoral', 'ecarte', 'pec deck', 'pec fly', 'butterfly', 'vis a vis', 'crossover', 'cable cross'] },
+    { groups: ['Dorsaux', 'Biceps'], keywords: ['tirage vertical', 'tirage poitrine', 'tirage nuque', 'lat pulldown', 'pulldown', 'pull down', 'pull up', 'pullup', 'chin up', 'chinup', 'traction'] },
+    { groups: ['Dorsaux'], keywords: ['pull over', 'pullover', 'tirage bras tendu', 'dorsal', 'dorsaux'] },
+    { groups: ['Trapèzes', 'Dorsaux', 'Biceps'], keywords: ['rowing', 'row', 'tirage horizontal', 'tirage poulie basse', 'tirage buste', 'tirage unilateral', 't bar'] },
+    { groups: ['Trapèzes'], keywords: ['shrug', 'haussement', 'trapeze'] },
+    { groups: ['Biceps'], keywords: ['biceps', 'marteau', 'hammer', 'pupitre', 'preacher'] },
+    { weak: true, groups: ['Épaules'], keywords: ['elevation', 'raise', 'lateral'] },
+    { weak: true, groups: ['Biceps'], keywords: ['curl'] },
+    { weak: true, groups: ['Dorsaux', 'Biceps'], keywords: ['tirage'] }
   ];
+  function normName(s){
+    return ' ' + (s || '').toLowerCase().normalize('NFD').replace(/[^\x00-\x7f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+  }
   function detectMuscleGroups(name){
-    const n = (name || '').toLowerCase();
+    let n = normName(name);
     const found = [];
-    MUSCLE_KEYWORDS.forEach(function(entry){
-      entry.keywords.forEach(function(kw){
-        if (n.indexOf(kw) !== -1) {
-          entry.groups.forEach(function(g){ if (found.indexOf(g) === -1) found.push(g); });
+    MUSCLE_RULES.forEach(function(rule){
+      if (rule.weak && found.length) return;
+      if (rule.unless && rule.unless.some(function(w){ return n.indexOf(' ' + w) !== -1; })) return;
+      rule.keywords.forEach(function(kw){
+        if (n.indexOf(' ' + kw) !== -1) {
+          rule.groups.forEach(function(g){ if (found.indexOf(g) === -1) found.push(g); });
+          n = n.split(' ' + kw).join(' ~');
         }
       });
     });
