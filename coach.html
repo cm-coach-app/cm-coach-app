@@ -149,49 +149,56 @@
     { groups: ['Abdominaux'], keywords: ['abdo', 'crunch', 'gainage', 'planche', 'plank', 'oblique', 'russian twist', 'mountain climber', 'releve de jambe', 'releves de jambe', 'releve de genou', 'elevation de jambe', 'elevations de jambe', 'elevation jambe', 'leg raise', 'knee raise', 'sit up', 'flexion lateral', 'side bend', 'dragon flag', 'toes to bar'] },
     { groups: ['Lombaires'], keywords: ['good morning', 'hyperextension', 'hyper extension', 'lombaire', 'back extension', 'chaise romaine'] },
     { groups: ['Ischio-jambiers'], keywords: ['leg curl', 'curl jambe', 'ischio', 'nordic', 'talon fesse', 'talons fesse'] },
-    { groups: ['Ischio-jambiers', 'Fessiers'], keywords: ['souleve de terre', 'sdt', 'deadlift', 'romanian', 'roumain', 'rdl', 'jambes tendues', 'jambe tendue'] },
+    { groups: ['Ischio-jambiers', 'Fessiers'], main: 2, keywords: ['souleve de terre', 'sdt', 'deadlift', 'romanian', 'roumain', 'rdl', 'jambes tendues', 'jambe tendue'] },
     { groups: ['Fessiers'], keywords: ['fessier', 'hip thrust', 'glute', 'pont fessier', 'bassin', 'abducteur', 'abduction', 'fire hydrant'] },
     { groups: ['Fessiers'], keywords: ['kick back', 'kickback'], unless: ['triceps'] },
     { groups: ['Adducteurs'], keywords: ['adducteur', 'adduction'] },
     { groups: ['Autre'], keywords: ['burpee', 'burpess', 'jumping jack', 'corde a sauter'] },
-    { groups: ['Quadriceps', 'Fessiers', 'Épaules'], keywords: ['thruster'] },
-    { groups: ['Quadriceps', 'Fessiers'], keywords: ['squat', 'goblet', 'gobelet', 'fente', 'presse', 'leg press', 'step up', 'montee sur banc'] },
+    { groups: ['Quadriceps', 'Fessiers', 'Épaules'], main: 2, keywords: ['thruster'] },
+    { groups: ['Quadriceps', 'Fessiers'], main: 2, keywords: ['squat', 'goblet', 'gobelet', 'fente', 'presse', 'leg press', 'step up', 'montee sur banc'] },
     { groups: ['Quadriceps'], keywords: ['leg extension', 'extension jambe', 'extension de jambe', 'quadriceps'] },
     { groups: ['Triceps'], keywords: ['triceps', 'barre au front', 'pushdown', 'push down', 'skull crusher', 'extension nuque'] },
-    { groups: ['Pectoraux', 'Triceps'], keywords: ['dips'] },
-    { groups: ['Épaules', 'Trapèzes'], keywords: ['face pull', 'tirage menton', 'upright row'] },
+    { groups: ['Pectoraux', 'Triceps'], main: 2, keywords: ['dips'] },
+    { groups: ['Épaules', 'Trapèzes'], main: 2, keywords: ['face pull', 'tirage menton', 'upright row'] },
     { groups: ['Épaules', 'Triceps'], keywords: ['developpe militaire', 'militaire', 'military', 'overhead press', 'shoulder press', 'press epaule', 'developpe epaule', 'arnold', 'push press'] },
     { groups: ['Épaules'], keywords: ['epaule', 'shoulder', 'elevation lat', 'elevations lat', 'elevation front', 'elevations front', 'elev lat', 'lateral raise', 'side raise', 'front raise', 'lat raise', 'oiseau', 'reverse fly', 'reverse butterfly', 'rear delt', 'delto'] },
     { groups: ['Pectoraux', 'Triceps', 'Épaules'], keywords: ['developpe couche', 'developpe incline', 'developpe decline', 'bench press', 'chest press', 'dc', 'pompe', 'push up'] },
     { groups: ['Pectoraux'], keywords: ['pectoraux', 'pectoral', 'ecarte', 'pec deck', 'pec fly', 'butterfly', 'vis a vis', 'crossover', 'cable cross'] },
     { groups: ['Dorsaux', 'Biceps'], keywords: ['tirage vertical', 'tirage poitrine', 'tirage nuque', 'lat pulldown', 'pulldown', 'pull down', 'pull up', 'pullup', 'chin up', 'chinup', 'traction'] },
     { groups: ['Dorsaux'], keywords: ['pull over', 'pullover', 'tirage bras tendu', 'dorsal', 'dorsaux'] },
-    { groups: ['Trapèzes', 'Dorsaux', 'Biceps'], keywords: ['rowing', 'row', 'tirage horizontal', 'tirage poulie basse', 'tirage buste', 'tirage unilateral', 't bar'] },
+    { groups: ['Dorsaux', 'Trapèzes', 'Biceps'], main: 2, keywords: ['rowing', 'row', 'tirage horizontal', 'tirage poulie basse', 'tirage buste', 'tirage unilateral', 't bar'] },
     { groups: ['Trapèzes'], keywords: ['shrug', 'haussement', 'trapeze'] },
     { groups: ['Biceps'], keywords: ['biceps', 'marteau', 'hammer', 'pupitre', 'preacher'] },
     { weak: true, groups: ['Épaules'], keywords: ['elevation', 'raise', 'lateral'] },
     { weak: true, groups: ['Biceps'], keywords: ['curl'] },
-    { weak: true, groups: ['Quadriceps', 'Fessiers'], keywords: ['press'] },
+    { weak: true, groups: ['Quadriceps', 'Fessiers'], main: 2, keywords: ['press'] },
     { weak: true, groups: ['Dorsaux', 'Biceps'], keywords: ['tirage'] }
   ];
   function normName(s){
     return ' ' + (s || '').toLowerCase().replace(/œ/g, 'oe').normalize('NFD').replace(/[^\x00-\x7f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
   }
-  function detectMuscleGroups(name){
+  const SECONDARY_WEIGHT = 0.5; // un muscle secondaire compte pour 50 % d'une série (changer ici pour modifier le ratio)
+  // groups = tous les muscles sollicités ; main = ceux travaillés en direct (les autres sont secondaires)
+  function detectMuscleRoles(name){
     let n = normName(name);
     const found = [];
+    const main = {};
     MUSCLE_RULES.forEach(function(rule){
       if (rule.weak && found.length) return;
       if (rule.unless && rule.unless.some(function(w){ return n.indexOf(' ' + w) !== -1; })) return;
       rule.keywords.forEach(function(kw){
         if (n.indexOf(' ' + kw) !== -1) {
-          rule.groups.forEach(function(g){ if (found.indexOf(g) === -1) found.push(g); });
+          rule.groups.forEach(function(g, idx){
+            if (found.indexOf(g) === -1) found.push(g);
+            if (idx < (rule.main || 1)) main[g] = true;
+          });
           n = n.split(' ' + kw).join(' ~');
         }
       });
     });
-    return found;
+    return { groups: found, main: main };
   }
+  function detectMuscleGroups(name){ return detectMuscleRoles(name).groups; }
   function isCardio(name){
     return (name || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9 ]/g, '').indexOf('tapis') !== -1;
   }
@@ -210,8 +217,10 @@
     const { data: targetData } = exIds.length
       ? await supabaseClient.from('exercise_targets').select('exercise_id, week, target_series').in('exercise_id', exIds).lte('week', week)
       : { data: [] };
-    const volume = {}; const freqSessions = {}; const unknownByName = {};
-    MUSCLE_GROUPS.forEach(function(g){ volume[g] = 0; freqSessions[g] = new Set(); });
+    const volume = {}; const freqSessions = {}; const detail = {}; const unknownByName = {};
+    const sessionName = {};
+    (sessions || []).forEach(function(s){ sessionName[s.id] = s.name; });
+    MUSCLE_GROUPS.forEach(function(g){ volume[g] = 0; freqSessions[g] = new Set(); detail[g] = []; });
     (exs || []).forEach(function(ex){
       const groups = (ex.muscle_groups && ex.muscle_groups.length) ? ex.muscle_groups : detectMuscleGroups(ex.name);
       const recognised = groups.some(function(g){ return MUSCLE_GROUPS.indexOf(g) !== -1 || g === 'Autre'; });
@@ -223,15 +232,20 @@
       const t =(targetData || []).filter(function(x){ return x.exercise_id === ex.id && x.target_series != null; }).sort(function(a, b){ return b.week - a.week; })[0];
       const series = t ? t.target_series : 0;
       if (series > 0) {
+        // Muscle travaillé en direct = 1 série ; muscle secondaire = SECONDARY_WEIGHT série (ex. épaules sur un développé couché)
+        const roles = detectMuscleRoles(ex.name);
         groups.forEach(function(g){
           if (MUSCLE_GROUPS.indexOf(g) === -1) return;
-          volume[g] += series;
-          freqSessions[g].add(ex.session_id);
+          const secondary = roles.groups.indexOf(g) !== -1 && !roles.main[g];
+          const w = secondary ? SECONDARY_WEIGHT : 1;
+          volume[g] += series * w;
+          if (!secondary) freqSessions[g].add(ex.session_id);
+          detail[g].push({ name: ex.name, session: sessionName[ex.session_id] || '', series: series, weight: w });
         });
       }
     });
     return {
-      rows: MUSCLE_GROUPS.map(function(g){ return { group: g, volume: volume[g], freq: freqSessions[g].size }; }),
+      rows: MUSCLE_GROUPS.map(function(g){ return { group: g, volume: volume[g], freq: freqSessions[g].size, items: detail[g] }; }),
       unknown: Object.keys(unknownByName).map(function(k){ return unknownByName[k]; })
     };
   }
@@ -273,27 +287,55 @@
       });
     });
   }
+  function fmtVol(v){ return (Math.round(v * 10) / 10).toLocaleString('fr-FR'); }
   function volumeTableInnerHtml(rows, week){
+    const pct = Math.round(SECONDARY_WEIGHT * 100);
+    const th = 'padding:6px 8px;font-size:10px;text-transform:uppercase;letter-spacing:0.04em;color:var(--text-faint);';
     let html = '<h4 style="margin:0 0 4px;font-size:13.5px;">Volume & fréquence — Semaine S' + week + '</h4>' +
-      '<p style="margin:0 0 12px;font-size:11.5px;color:var(--text-dim);">Volume = total de séries sur la semaine · Fréquence = nombre de jours travaillés</p>' +
+      '<p style="margin:0 0 12px;font-size:11.5px;color:var(--text-dim);line-height:1.5;">Volume = séries de la semaine, les muscles secondaires comptent pour ' + pct + ' % · Fréquence = jours où le muscle est travaillé en direct. Touche un muscle pour voir les exercices comptés.</p>' +
       '<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:12.5px;">' +
       '<thead><tr style="text-align:left;">' +
-        '<th style="padding:6px 8px;font-size:10px;text-transform:uppercase;letter-spacing:0.04em;color:var(--text-faint);">Groupe</th>' +
-        '<th style="padding:6px 8px;font-size:10px;text-transform:uppercase;letter-spacing:0.04em;color:var(--text-faint);text-align:center;">Volume (séries)</th>' +
-        '<th style="padding:6px 8px;font-size:10px;text-transform:uppercase;letter-spacing:0.04em;color:var(--text-faint);text-align:center;">Fréquence (jours)</th>' +
+        '<th style="' + th + '">Groupe</th>' +
+        '<th style="' + th + 'text-align:center;">Volume (séries)</th>' +
+        '<th style="' + th + 'text-align:center;">Fréquence (jours)</th>' +
       '</tr></thead><tbody>';
     rows.forEach(function(r){
       const weak = r.volume === 0;
-      html += '<tr style="border-top:1px solid var(--border);' + (weak ? 'opacity:0.5;' : '') + '">' +
-        '<td style="padding:7px 8px;">' + esc(r.group) + '</td>' +
-        '<td style="padding:7px 8px;text-align:center;font-weight:600;font-family:\'Space Grotesk\',sans-serif;">' + r.volume + '</td>' +
+      const items = (r.items || []).slice().sort(function(a, b){ return (b.weight - a.weight) || (b.series - a.series); });
+      const hasDetail = items.length > 0;
+      html += '<tr class="vol-row' + (hasDetail ? ' has-detail' : '') + '" style="border-top:1px solid var(--border);' + (weak ? 'opacity:0.5;' : '') + (hasDetail ? 'cursor:pointer;' : '') + '">' +
+        '<td style="padding:7px 8px;"><span class="vol-chev" style="display:inline-block;width:12px;color:var(--text-faint);transition:transform .15s;">' + (hasDetail ? '›' : '') + '</span>' + esc(r.group) + '</td>' +
+        '<td style="padding:7px 8px;text-align:center;font-weight:600;font-family:\'Space Grotesk\',sans-serif;">' + fmtVol(r.volume) + '</td>' +
         '<td style="padding:7px 8px;text-align:center;">' + r.freq + '</td>' +
       '</tr>';
+      if (hasDetail) {
+        html += '<tr class="vol-detail" style="display:none;"><td colspan="3" style="padding:0 8px 10px 20px;">' +
+          items.map(function(it){
+            const secondary = it.weight < 1;
+            return '<div style="font-size:11px;color:var(--text-dim);line-height:1.65;"><b style="color:var(--text);font-weight:600;">' + esc(it.name) + '</b>' +
+              (it.session ? ' <span style="color:var(--text-faint);">(' + esc(it.session) + ')</span>' : '') +
+              ' — ' + it.series + ' série' + (it.series > 1 ? 's' : '') +
+              (secondary ? ' × ' + Math.round(it.weight * 100) + ' % (secondaire) = ' + fmtVol(it.series * it.weight) : '') + '</div>';
+          }).join('') +
+        '</td></tr>';
+      }
     });
     html += '</tbody></table></div>';
     return html;
   }
-  function calorieTarget(prof, weight){
+  // Un clic sur un muscle déplie / replie le détail des exercices comptés.
+  function bindVolumeDetails(container){
+    container.querySelectorAll('tr.vol-row.has-detail').forEach(function(row){
+      row.addEventListener('click', function(){
+        const detail = row.nextElementSibling;
+        if (!detail || !detail.classList.contains('vol-detail')) return;
+        const open = detail.style.display === 'none';
+        detail.style.display = open ? '' : 'none';
+        const chev = row.querySelector('.vol-chev');
+        if (chev) chev.style.transform = open ? 'rotate(90deg)' : '';
+      });
+    });
+  }  function calorieTarget(prof, weight){
     if (!prof || prof.height_cm == null || prof.age == null || weight == null || isNaN(weight)) return null;
     const sexe = prof.sex || 'f';
     const activite = prof.activity_level != null ? prof.activity_level : 1.2;
@@ -693,6 +735,7 @@
       const container = document.getElementById('volume-table');
       if (!container) return;
       container.innerHTML = volumeTableInnerHtml(vol.rows, currentWeek) + unknownVolumeHtml(vol.unknown);
+      bindVolumeDetails(container);
       bindUnknownVolume(container, refreshVolume);
     }
     refreshVolume();
