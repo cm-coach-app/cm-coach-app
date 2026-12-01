@@ -336,9 +336,11 @@
         if (chev) chev.style.transform = open ? 'rotate(90deg)' : '';
       });
     });
-  }  function calorieTarget(prof, weight){
-    if (!prof || prof.height_cm == null || prof.age == null || weight == null || isNaN(weight)) return null;
-    const sexe = prof.sex || 'f';
+  }
+  // Le sexe doit avoir été choisi : on ne suppose plus « femme » quand il n'est pas renseigné (le calcul serait faux pour un homme).
+  function calorieTarget(prof, weight){
+    if (!prof || (prof.sex !== 'h' && prof.sex !== 'f') || prof.height_cm == null || prof.age == null || weight == null || isNaN(weight)) return null;
+    const sexe = prof.sex;
     const activite = prof.activity_level != null ? prof.activity_level : 1.2;
     const objectif = prof.calorie_objective_pct != null ? prof.calorie_objective_pct : 0;
     const bmr = sexe === 'h'
@@ -470,14 +472,14 @@
     }
 
     const calWeight = history.length ? history[history.length - 1].weight : (goals ? goals.start_weight : '');
-    const savedSex = (prof && prof.sex) || 'f';
+    const savedSex = (prof && (prof.sex === 'h' || prof.sex === 'f')) ? prof.sex : '';
     const savedActivite = (prof && prof.activity_level != null) ? String(prof.activity_level) : '1.2';
     const savedObjectif = (prof && prof.calorie_objective_pct != null) ? String(prof.calorie_objective_pct) : '0';
     html += '<h4 style="margin:0 0 8px;font-size:13px;color:var(--text-dim);">Calculateur calorique</h4>' +
       '<div class="card" style="margin-bottom:20px;">' +
       '<div class="mini-form" style="margin-bottom:14px;">' +
-        '<div class="mini-field"><label>Sexe</label><select id="cal-sexe"><option value="f"' + (savedSex === 'f' ? ' selected' : '') + '>Femme</option><option value="h"' + (savedSex === 'h' ? ' selected' : '') + '>Homme</option></select></div>' +
-        '<div class="mini-field"><label>Poids (kg)</label><input id="cal-poids" type="number" step="0.1" value="' + (calWeight === '' ? '' : fmt1(calWeight)) + '" style="width:90px;"></div>' +
+        '<div class="mini-field"><label>Sexe</label><select id="cal-sexe">' + (savedSex ? '' : '<option value="" selected disabled>Choisir…</option>') + '<option value="f"' + (savedSex === 'f' ? ' selected' : '') + '>Femme</option><option value="h"' + (savedSex === 'h' ? ' selected' : '') + '>Homme</option></select></div>' +
+        '<div class="mini-field"><label>Poids (kg)</label><input id="cal-poids" type="number" step="0.1" value="' + (calWeight === '' ? '' : fmt1(calWeight)) + '" style="width:90px;" title="Pré-rempli avec la dernière pesée (ou le poids de départ). Le modifier ici ne change que le calcul."></div>' +
         '<div class="mini-field"><label>Taille (cm)</label><input id="cal-taille" type="number" value="' + (prof && prof.height_cm != null ? prof.height_cm : '') + '" style="width:90px;"></div>' +
         '<div class="mini-field"><label>Âge</label><input id="cal-age" type="number" value="' + (prof && prof.age != null ? prof.age : '') + '" style="width:70px;"></div>' +
       '</div>' +
@@ -495,6 +497,8 @@
           '<select id="cal-objectif">' + objectifOptionsHtml(savedObjectif) + '</select>' +
         '</div>' +
       '</div>' +
+      '<div id="cal-warn" style="' + (savedSex ? 'display:none;' : '') + 'margin:0 0 12px;padding:9px 13px;border-radius:10px;background:var(--warn-soft);color:var(--warn);font-size:12px;">Choisis le sexe de l\'élève : sans lui, les calories et macros ne sont pas calculées.</div>' +
+      '<div style="margin:0 0 12px;font-size:11.5px;color:var(--text-faint);">Sexe, activité, objectif, taille et âge s\'enregistrent dès que tu les changes. Le poids ci-dessus vient de la dernière pesée (ou du poids de départ).</div>' +
       '<div class="stat-grid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));" id="cal-results">' +
         statTile('BMR (métabolisme de base)', '—', false, 'cal-bmr') +
         statTile('Maintenance', '—', false, 'cal-maintenance') +
@@ -520,15 +524,29 @@
     }
     el.innerHTML = html;
 
+    // Enregistre uniquement les champs donnés et vérifie qu'une ligne a bien été modifiée
+    // (sinon la base peut refuser sans message et la valeur reviendrait à l'ancienne au rechargement).
+    async function saveProfile(fields, okMsg){
+      const { data, error } = await supabaseClient.from('profiles').update(fields).eq('id', selectedId).select('id');
+      if (error) { toast(error.message, true); return false; }
+      if (!data || !data.length) { toast('Non enregistré : modification refusée pour ce profil.', true); return false; }
+      toast(okMsg);
+      return true;
+    }
+
     document.getElementById('c-save-profile').addEventListener('click', async function(){
       const height = document.getElementById('c-height').value;
       const age = document.getElementById('c-age').value;
-      const { error } = await supabaseClient.from('profiles').update({
+      const ok = await saveProfile({
         height_cm: height === '' ? null : parseInt(height, 10),
         age: age === '' ? null : parseInt(age, 10)
-      }).eq('id', selectedId);
-      if (error) { toast(error.message, true); return; }
-      toast('Profil mis à jour.');
+      }, 'Profil mis à jour.');
+      if (ok) {
+        const t = document.getElementById('cal-taille'), a = document.getElementById('cal-age');
+        if (t) t.value = height;
+        if (a) a.value = age;
+        recalcCalories();
+      }
     });
 
     document.getElementById('c-save-goals').addEventListener('click', async function(){
@@ -571,7 +589,7 @@
       const age = parseFloat(document.getElementById('cal-age').value);
       const activite = parseFloat(document.getElementById('cal-activite').value);
       const objectif = parseFloat(document.getElementById('cal-objectif').value);
-      if (isNaN(poids) || isNaN(taille) || isNaN(age)) {
+      if (!sexe || isNaN(poids) || isNaN(taille) || isNaN(age)) {
         document.getElementById('cal-bmr').textContent = '—';
         document.getElementById('cal-maintenance').textContent = '—';
         document.getElementById('cal-final').textContent = '—';
@@ -597,32 +615,34 @@
     });
     recalcCalories();
 
-    ['cal-sexe', 'cal-activite', 'cal-objectif'].forEach(function(id){
-      document.getElementById(id).addEventListener('change', async function(){
-        const { error } = await supabaseClient.from('profiles').update({
-          sex: document.getElementById('cal-sexe').value,
-          activity_level: parseFloat(document.getElementById('cal-activite').value),
-          calorie_objective_pct: parseInt(document.getElementById('cal-objectif').value, 10)
-        }).eq('id', selectedId);
-        if (error) { toast(error.message, true); return; }
-        toast('Calculateur enregistré.');
-      });
+    // Chaque liste n'enregistre QUE sa propre valeur : changer l'activité ou l'objectif ne touche plus au sexe.
+    document.getElementById('cal-sexe').addEventListener('change', async function(){
+      const v = this.value;
+      if (!v) return;
+      const ok = await saveProfile({ sex: v }, 'Sexe enregistré : ' + (v === 'h' ? 'Homme' : 'Femme') + '.');
+      const warn = document.getElementById('cal-warn');
+      if (ok && warn) warn.style.display = 'none';
+    });
+    document.getElementById('cal-activite').addEventListener('change', function(){
+      saveProfile({ activity_level: parseFloat(this.value) }, 'Niveau d\'activité enregistré.');
+    });
+    document.getElementById('cal-objectif').addEventListener('change', function(){
+      saveProfile({ calorie_objective_pct: parseInt(this.value, 10) }, 'Objectif calorique enregistré.');
     });
 
     ['cal-taille', 'cal-age'].forEach(function(id){
       document.getElementById(id).addEventListener('change', async function(){
         const height = document.getElementById('cal-taille').value;
         const age = document.getElementById('cal-age').value;
-        const { error } = await supabaseClient.from('profiles').update({
+        const ok = await saveProfile({
           height_cm: height === '' ? null : parseInt(height, 10),
           age: age === '' ? null : parseInt(age, 10)
-        }).eq('id', selectedId);
-        if (error) { toast(error.message, true); return; }
+        }, 'Taille / âge enregistrés.');
+        if (!ok) return;
         const heightField = document.getElementById('c-height');
         const ageField = document.getElementById('c-age');
         if (heightField) heightField.value = height;
         if (ageField) ageField.value = age;
-        toast('Taille / âge mis à jour.');
       });
     });
   }
@@ -1530,7 +1550,7 @@
               '<button class="btn" id="auto-diet-btn">Générer des diètes automatiquement</button>' +
               '<span style="font-size:11.5px;color:var(--text-dim);flex:1;min-width:220px;">Crée 2 jours types (petit-déjeuner, déjeuner, collation, dîner) avec ta bibliothèque d\'aliments, calés sur ces calories et macros. Glucides à index glycémique bas uniquement, tout en poids cru. Tu peux tout modifier ensuite.</span>' +
             '</div>'
-          : '<p style="margin:0;font-size:12.5px;color:var(--text-dim);">Renseigne le poids, la taille, l\'âge et l\'objectif de l\'élève dans l\'onglet Poids pour calculer ses calories et macros et générer des diètes.</p>') +
+          : '<p style="margin:0;font-size:12.5px;color:var(--text-dim);">Renseigne le poids, la taille, l\'âge, le sexe et l\'objectif de l\'élève dans l\'onglet Poids pour calculer ses calories et macros et générer des diètes.</p>') +
       '</div>';
 
     // Reprendre la diète d'un autre programme de cet élève (ex. Prog 1 -> Prog 2)
