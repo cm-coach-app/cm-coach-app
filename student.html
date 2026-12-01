@@ -802,12 +802,15 @@
 
     let html = programBarHtml(program);
     for (const d of days) {
-      html += '<div class="card" style="margin-bottom:16px;"><h3 style="margin:0 0 12px;font-size:15px;">' + dayTypeLabel(d.day_type) + '</h3>';
       const { data: meals } = await supabaseClient.from('meals').select('*').eq('diet_day_id', d.id).order('meal_order', { ascending: true });
       const dayTotals = { p: 0, g: 0, l: 0, kcal: 0 };
+      let optionCount = 0;
+      let bodyHtml = '';
       for (const m of (meals || [])) {
-        html += '<div style="margin-bottom:12px;padding-top:10px;border-top:3px solid ' + mealTypeColor(m.name) + ';">' +
-          '<div style="font-weight:700;font-size:14px;margin-bottom:8px;text-align:center;color:' + mealTypeColor(m.name) + ';">' + esc(m.name) + '</div>';
+        // Un repas « option » (ex. petit-déjeuner n°2) n'est pas compté dans le total de la journée
+        const counted = m.count_in_total !== false;
+        if (!counted) optionCount++;
+        const mealTotals = { p: 0, g: 0, l: 0, kcal: 0 };
         const { data: items } = await supabaseClient.from('meal_items').select('*, foods(*)').eq('meal_id', m.id).order('sort_order', { ascending: true, nullsFirst: false }).order('created_at', { ascending: true });
         const itemIds = (items || []).map(function(it){ return it.id; });
         let altsByItem = {};
@@ -818,44 +821,59 @@
             altsByItem[a.meal_item_id].push(a);
           });
         }
+        let itemsHtml = '';
         (items || []).forEach(function(it){
           const f = it.foods;
           const factor = it.quantity_grams / 100;
           const p = f.protein_per_100g * factor, g = f.carbs_per_100g * factor, l = f.fat_per_100g * factor, kcal = f.kcal_per_100g * factor;
-          dayTotals.p += p; dayTotals.g += g; dayTotals.l += l; dayTotals.kcal += kcal;
+          mealTotals.p += p; mealTotals.g += g; mealTotals.l += l; mealTotals.kcal += kcal;
+          if (counted) { dayTotals.p += p; dayTotals.g += g; dayTotals.l += l; dayTotals.kcal += kcal; }
           const isUnit = f.unit_label && f.unit_weight;
-          const qtyText = isUnit ? fmtQty(it.quantity_grams / f.unit_weight) + ' ' + f.unit_label + '(s)' : it.quantity_grams + 'g';
-          html += '<div style="padding:6px 0;border-top:1px solid var(--border);">' +
-            '<div class="row" style="font-size:13px;padding:0;border-top:none;"><div style="flex:1;">' + esc(f.name) + '</div><div style="width:70px;color:var(--text-dim);">' + qtyText + '</div><div style="width:80px;text-align:right;color:var(--text-dim);">' + kcal.toFixed(0) + ' kcal</div></div>' +
-            '<div style="font-size:10.5px;color:var(--text-faint);padding:2px 0 0 2px;">' + p.toFixed(1) + 'g P · ' + g.toFixed(1) + 'g G · ' + l.toFixed(1) + 'g L</div>' +
-          '</div>';
+          const qtyText = isUnit ? fmtQty(it.quantity_grams / f.unit_weight) + ' ' + f.unit_label + '(s)' : it.quantity_grams + ' g';
+          itemsHtml += '<div class="food-row compact">' +
+            '<div class="item-main"><div class="item-name">' + esc(f.name) + '</div><span class="qty-chip">' + qtyText + '</span><div class="item-kcal">' + kcal.toFixed(0) + ' kcal</div></div>' +
+            '<div class="item-macros"><span><b>' + p.toFixed(1) + '</b> P</span><span><b>' + g.toFixed(1) + '</b> G</span><span><b>' + l.toFixed(1) + '</b> L</span></div>';
           (altsByItem[it.id] || []).forEach(function(a){
             const altIsUnit = a.foods.unit_label && a.foods.unit_weight;
-            const altQtyText = altIsUnit ? fmtQty(a.quantity_grams / a.foods.unit_weight) + ' ' + a.foods.unit_label + '(s)' : a.quantity_grams + 'g';
-            html += '<div style="font-size:11.5px;color:var(--text-faint);padding:2px 0 2px 14px;">OU ' + esc(a.foods.name) + ' — ' + altQtyText + '</div>';
+            const altQtyText = altIsUnit ? fmtQty(a.quantity_grams / a.foods.unit_weight) + ' ' + a.foods.unit_label + '(s)' : a.quantity_grams + ' g';
+            itemsHtml += '<div class="alt-line"><span class="alt-tag">OU</span><span>' + esc(a.foods.name) + ' — <b style="font-weight:600;color:var(--text);">' + altQtyText + '</b></span></div>';
           });
+          itemsHtml += '</div>';
         });
-        html += '</div>';
+        bodyHtml += '<div class="meal-card' + (counted ? '' : ' is-option') + '" style="--meal-color:' + mealTypeColor(m.name) + ';">' +
+          '<div class="meal-head"><div class="meal-title">' + esc(m.name) + '</div>' +
+            (counted ? '' : '<span class="opt-badge">Option</span>') +
+            '<div class="meal-kcal">' + Math.round(mealTotals.kcal) + ' kcal<small>' + Math.round(mealTotals.p) + ' P · ' + Math.round(mealTotals.g) + ' G · ' + Math.round(mealTotals.l) + ' L</small></div></div>' +
+          (counted ? '' : '<div class="meal-sub"><span style="font-size:11.5px;color:var(--text-faint);">Au choix : cette option n\'est pas comptée dans le total de la journée.</span></div>') +
+          '<div class="meal-items">' + (itemsHtml || '<div class="meal-empty">Rien dans ce repas pour l\'instant.</div>') + '</div>' +
+        '</div>';
       }
-      html += '<div style="display:flex;align-items:center;gap:18px;margin-top:14px;padding-top:14px;border-top:1px solid var(--border);flex-wrap:wrap;">' +
-        donutSvg(dayTotals.p, dayTotals.g, dayTotals.l) +
-        '<div style="flex:1;min-width:140px;">' +
-        '<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px;">' +
-        '<span style="font-size:11px;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-faint);font-weight:600;">Total du jour</span>' +
-        '<span style="font-family:\'Space Grotesk\',sans-serif;font-size:19px;font-weight:600;">' + dayTotals.kcal.toFixed(0) + '<span style="font-size:11.5px;color:var(--text-faint);font-weight:500;"> kcal</span></span>' +
+      const mealCount = (meals || []).length;
+      html += '<div class="day-card open">' +
+        '<div class="day-head">' +
+          '<svg class="day-chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>' +
+          '<div><div class="day-title">' + esc(dayTypeLabel(d.day_type)) + '</div><div class="day-sub">' + mealCount + ' repas' + (optionCount ? ' · ' + optionCount + (optionCount > 1 ? ' options non comptées' : ' option non comptée') : '') + '</div></div>' +
+          '<div class="day-kcal">' + Math.round(dayTotals.kcal).toLocaleString('fr-FR') + '<small>kcal par jour</small></div>' +
         '</div>' +
-        legendRow('#F7C725', 'Protéines', dayTotals.p) +
-        legendRow('#FF7A59', 'Glucides', dayTotals.g) +
-        legendRow('#948668', 'Lipides', dayTotals.l) +
+        '<div class="day-body">' + bodyHtml +
+          '<div class="dt-card">' +
+            '<div class="dt-top"><div class="dt-label">Total du jour</div><div class="dt-kcal">' + Math.round(dayTotals.kcal).toLocaleString('fr-FR') + '<span>kcal</span></div></div>' +
+            '<div class="dt-donut">' + donutSvg(dayTotals.p, dayTotals.g, dayTotals.l) +
+              '<div class="dt-legend">' + legendRow('#F7C725', 'Protéines', dayTotals.p) + legendRow('#FF7A59', 'Glucides', dayTotals.g) + legendRow('#948668', 'Lipides', dayTotals.l) + '</div>' +
+            '</div>' +
+            (optionCount ? '<div class="dt-note">' + (optionCount > 1 ? 'Les repas en option ne sont pas comptés' : 'Le repas en option n\'est pas compté') + ' dans ce total.</div>' : '') +
+          '</div>' +
         '</div>' +
       '</div>';
-      html += '</div>';
     }
     if (program.diet_notes) {
       html += '<div class="card"><h3 style="margin:0 0 10px;font-size:15px;">Notes de ton coach</h3>' +
         '<p style="margin:0;font-size:13.5px;color:var(--text-dim);line-height:1.6;white-space:pre-wrap;">' + esc(program.diet_notes) + '</p></div>';
     }
     el.innerHTML = html;
+    el.querySelectorAll('.day-head').forEach(function(h){
+      h.addEventListener('click', function(){ h.parentElement.classList.toggle('open'); });
+    });
     bindProgramBar(el, loadDiete);
   }
 

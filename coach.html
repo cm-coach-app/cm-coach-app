@@ -109,6 +109,7 @@
   let dietMacroTarget = null;
   let unseenByStudent = {};
   let onCommentSeen = null;
+  let dayCollapsed = {};
   let studentPrograms = [];
   let selectedProgramId = null;
   const MAX_WEEKS = 18;
@@ -1447,12 +1448,13 @@
       '</div>';
 
     el.innerHTML = programBarHtml(program) + objectiveCard + '<div id="diet-days"></div>' +
-      '<div class="mini-form" style="margin-top:10px;">' +
+      '<div class="add-row">' +
       '<div class="mini-field"><label>Type de jour</label><select id="new-day-type"><option value="training">Jour d\'entraînement</option><option value="off">Jour off</option><option value="diet1">Diète 1</option><option value="diet2">Diète 2</option></select></div>' +
       '<button class="btn" id="add-day-btn">+ Ajouter un jour</button></div>' +
-      '<div class="mini-field" style="margin-top:20px;">' +
-      '<label>Notes générales (hydratation, compléments, etc.)</label>' +
-      '<textarea id="diet-notes" rows="3" placeholder="Ex: Boire 2L d\'eau par jour. Prendre 1 gélule de probiotique le matin à jeun." style="width:100%;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:9px 12px;color:var(--text);font-size:13px;resize:vertical;">' + esc(program.diet_notes || '') + '</textarea>' +
+      '<div class="card" style="margin-top:20px;">' +
+      '<h4 style="margin:0 0 4px;font-size:13.5px;">Notes pour l\'élève</h4>' +
+      '<p style="margin:0 0 10px;font-size:11.5px;color:var(--text-dim);">Hydratation, compléments, consignes… Visible par l\'élève sous sa diète.</p>' +
+      '<textarea id="diet-notes" rows="3" placeholder="Ex: Boire 2L d\'eau par jour. Prendre 1 gélule de probiotique le matin à jeun." style="width:100%;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:11px 14px;color:var(--text);font-size:13px;line-height:1.55;resize:vertical;font-family:inherit;">' + esc(program.diet_notes || '') + '</textarea>' +
       '</div>';
 
     bindProgramBar(el, function(){ loadDieteTab(el); });
@@ -1486,9 +1488,18 @@
     } else {
       for (const d of days) {
         const card = document.createElement('div');
-        card.className = 'sub-card';
-        card.innerHTML = '<div style="font-weight:600;margin-bottom:10px;">' + dayTypeLabel(d.day_type) + '</div><div class="meals-wrap"></div>';
+        card.className = 'day-card' + (dayCollapsed[d.id] ? '' : ' open');
+        card.innerHTML =
+          '<div class="day-head">' +
+            '<svg class="day-chev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>' +
+            '<div><div class="day-title">' + esc(dayTypeLabel(d.day_type)) + '</div><div class="day-sub">&nbsp;</div></div>' +
+            '<div class="day-kcal"><span class="day-kcal-val">—</span><small>kcal comptées</small></div>' +
+          '</div>' +
+          '<div class="day-body"><div class="meals-wrap"></div></div>';
         daysWrap.appendChild(card);
+        card.querySelector('.day-head').addEventListener('click', function(){
+          dayCollapsed[d.id] = !card.classList.toggle('open');
+        });
         await renderMeals(card.querySelector('.meals-wrap'), d);
       }
     }
@@ -1513,40 +1524,74 @@
     let html = '';
     (meals || []).forEach(function(m){
       const mColor = mealTypeColor(m.name);
-      html += '<div class="meal-block" data-meal-id="' + m.id + '" style="margin-bottom:12px;padding:10px;background:var(--surface-3);border-radius:10px;border-top:3px solid ' + mColor + ';">' +
-        '<select class="mini-input meal-name-select" data-meal="' + m.id + '" style="font-weight:700;font-size:14px;margin-bottom:10px;text-align:center;text-align-last:center;color:' + mColor + ';border-color:' + mColor + ';width:100%;">' + mealNameOptions(m.name) + '</select>' +
+      const counted = m.count_in_total !== false;
+      html += '<div class="meal-card meal-block' + (counted ? '' : ' is-option') + '" data-meal-id="' + m.id + '" style="--meal-color:' + mColor + ';">' +
+        '<div class="meal-head">' +
+          '<select class="mini-input meal-name-select" data-meal="' + m.id + '">' + mealNameOptions(m.name) + '</select>' +
+          '<span class="opt-badge"' + (counted ? ' style="display:none;"' : '') + '>Option · non comptée</span>' +
+          '<div class="meal-kcal"><span class="meal-kcal-val">0</span> kcal<small class="meal-macros-line"></small></div>' +
+        '</div>' +
+        '<div class="meal-sub"><label class="count-toggle" title="Décoche pour que ce repas ne soit pas ajouté au total de la journée (ex. une option 2 de petit-déjeuner)">' +
+          '<input type="checkbox" class="meal-count" data-meal="' + m.id + '"' + (counted ? ' checked' : '') + '><span class="switch"></span>' +
+          '<span class="count-label">' + (counted ? 'Compté dans le total' : 'Non compté (option)') + '</span></label></div>' +
         '<div class="meal-items" data-meal-id="' + m.id + '"></div>' +
-        '<div class="mini-form" style="margin-top:10px;align-items:flex-end;">' +
-        '<div class="mini-field" style="flex:1;min-width:140px;"><label>Aliment</label><select class="mini-input new-item-food"></select></div>' +
+        '<div class="meal-add">' +
+        '<div class="mini-field" style="flex:1;min-width:140px;"><label>Ajouter un aliment</label><select class="mini-input new-item-food"></select></div>' +
         '<div class="mini-field"><label class="new-item-qty-label">Grammage (g)</label><input class="mini-input new-item-qty" type="number" step="any" placeholder="150" style="width:80px;"></div>' +
         '<button class="btn add-item-btn" style="padding:8px 16px;font-size:12px;">+ Ajouter</button>' +
         '</div></div>';
     });
     html += '<div class="day-total" data-day="' + day.id + '"></div>';
-    html += '<div class="mini-form">' +
-      '<div class="mini-field" style="flex:1;min-width:140px;"><label>Nom du repas</label><select class="new-meal-name">' + mealNameOptions(null) + '</select></div>' +
-      '<button class="btn add-meal-btn" style="padding:9px 16px;">+ Ajouter un repas</button></div>';
+    html += '<div class="add-meal-row">' +
+      '<div class="mini-field" style="flex:1;min-width:140px;"><label>Ajouter un repas</label><select class="new-meal-name">' + mealNameOptions(null) + '</select></div>' +
+      '<button class="btn btn-ghost add-meal-btn" style="padding:9px 16px;">+ Ajouter un repas</button></div>';
     wrap.innerHTML = html;
 
     async function refreshDayTotal(){
       const totals = await computeDayTotals(day.id);
       const totalEl = wrap.querySelector('.day-total');
       if (!totalEl) return;
-      const delta = dietCalTarget ? (dietCalTarget.final - totals.kcal) : null;
-      totalEl.innerHTML = '<div style="margin:12px 0;padding:12px 14px;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;">' +
-        '<div style="display:flex;justify-content:space-between;align-items:baseline;">' +
-          '<div style="font-weight:700;font-size:13.5px;">Total du jour</div>' +
-          '<div style="font-weight:700;font-size:15px;color:var(--accent);">' + totals.kcal.toFixed(0) + ' kcal</div>' +
+      const dayCard = wrap.closest('.day-card');
+      if (dayCard) {
+        dayCard.querySelector('.day-kcal-val').textContent = Math.round(totals.kcal).toLocaleString('fr-FR');
+        dayCard.querySelector('.day-sub').textContent = totals.meals + ' repas' + (totals.options ? ' · ' + totals.options + (totals.options > 1 ? ' options non comptées' : ' option non comptée') : '');
+      }
+      const target = dietCalTarget ? dietCalTarget.final : null;
+      const delta = target ? (target - totals.kcal) : null;
+      const over = delta !== null && delta < 0;
+      function macroBar(label, value, tgt, color){
+        const pct = tgt ? Math.min(100, value / tgt * 100) : 0;
+        return '<div class="mb" style="--c:' + color + ';"><div class="mb-top"><span>' + label + '</span><b>' + Math.round(value) + ' g' + (tgt ? ' <small>/ ' + Math.round(tgt) + ' g</small>' : '') + '</b></div>' +
+          (tgt ? '<div class="mb-bar"><i style="width:' + pct.toFixed(0) + '%;"></i></div>' : '') + '</div>';
+      }
+      totalEl.innerHTML = '<div class="dt-card">' +
+        '<div class="dt-top"><div class="dt-label">Total du jour</div><div class="dt-kcal">' + Math.round(totals.kcal).toLocaleString('fr-FR') + '<span>kcal</span></div></div>' +
+        (target
+          ? '<div class="dt-bar' + (over ? ' over' : '') + '"><span style="width:' + Math.min(100, totals.kcal / target * 100).toFixed(0) + '%;"></span></div>' +
+            '<div class="dt-hint' + (over ? ' over' : '') + '">Objectif ' + Math.round(target).toLocaleString('fr-FR') + ' kcal · ' + (delta >= 0 ? 'il reste ' + Math.round(delta) + ' kcal' : 'dépassement de ' + Math.round(Math.abs(delta)) + ' kcal') + '</div>'
+          : '') +
+        '<div class="macro-bars">' +
+          macroBar('Protéines', totals.p, dietMacroTarget ? dietMacroTarget.p : 0, '#F7C725') +
+          macroBar('Glucides', totals.g, dietMacroTarget ? dietMacroTarget.g : 0, '#FF7A59') +
+          macroBar('Lipides', totals.l, dietMacroTarget ? dietMacroTarget.l : 0, '#948668') +
         '</div>' +
-        '<div style="font-size:11.5px;color:var(--text-dim);margin-top:4px;">' + totals.p.toFixed(1) + 'g P · ' + totals.g.toFixed(1) + 'g G · ' + totals.l.toFixed(1) + 'g L</div>' +
-        (delta !== null
-          ? '<div style="font-size:11px;color:' + (delta < 0 ? 'var(--warn)' : 'var(--text-faint)') + ';margin-top:6px;">Objectif ' + Math.round(dietCalTarget.final) + ' kcal · ' + (delta >= 0 ? 'reste ' + Math.round(delta) + ' kcal' : 'dépassement de ' + Math.round(Math.abs(delta)) + ' kcal') + '</div>'
-          : '') +
-        (dietMacroTarget
-          ? '<div style="font-size:11px;color:var(--text-faint);margin-top:3px;">Cibles : ' + Math.round(dietMacroTarget.p) + 'g P · ' + Math.round(dietMacroTarget.g) + 'g G · ' + Math.round(dietMacroTarget.l) + 'g L</div>'
-          : '') +
+        (totals.options ? '<div class="dt-note">' + totals.options + (totals.options > 1 ? ' repas en option ne sont pas comptés' : ' repas en option n\'est pas compté') + ' dans ce total.</div>' : '') +
       '</div>';
     }
+
+    wrap.querySelectorAll('.meal-count').forEach(function(cb){
+      cb.addEventListener('change', async function(){
+        const counted = cb.checked;
+        const { error } = await supabaseClient.from('meals').update({ count_in_total: counted }).eq('id', cb.dataset.meal);
+        if (error) { toast(error.message, true); cb.checked = !counted; return; }
+        const card = cb.closest('.meal-card');
+        card.classList.toggle('is-option', !counted);
+        card.querySelector('.opt-badge').style.display = counted ? 'none' : '';
+        card.querySelector('.count-label').textContent = counted ? 'Compté dans le total' : 'Non compté (option)';
+        toast(counted ? 'Repas compté dans le total.' : 'Repas en option : non compté dans le total.');
+        await refreshDayTotal();
+      });
+    });
 
     wrap.querySelectorAll('.meal-name-select').forEach(function(sel){
       sel.addEventListener('change', async function(){
@@ -1617,9 +1662,12 @@
   }
 
   async function computeDayTotals(dayId){
-    const totals = { p: 0, g: 0, l: 0, kcal: 0 };
-    const { data: dayMeals } = await supabaseClient.from('meals').select('id').eq('diet_day_id', dayId);
-    const mealIds = (dayMeals || []).map(function(m){ return m.id; });
+    const totals = { p: 0, g: 0, l: 0, kcal: 0, meals: 0, options: 0 };
+    const { data: dayMeals } = await supabaseClient.from('meals').select('id, count_in_total').eq('diet_day_id', dayId);
+    totals.meals = (dayMeals || []).length;
+    totals.options = (dayMeals || []).filter(function(m){ return m.count_in_total === false; }).length;
+    // Les repas « option » (non comptés) ne sont pas ajoutés au total de la journée
+    const mealIds = (dayMeals || []).filter(function(m){ return m.count_in_total !== false; }).map(function(m){ return m.id; });
     if (!mealIds.length) return totals;
     const { data: items } = await supabaseClient.from('meal_items').select('quantity_grams, foods(*)').in('meal_id', mealIds);
     (items || []).forEach(function(it){
@@ -1653,33 +1701,46 @@
       totals.p += p; totals.g += g; totals.l += l; totals.kcal += kcal;
       const isUnit = f.unit_label && f.unit_weight;
       const displayQty = isUnit ? fmtQty(it.quantity_grams / f.unit_weight) : it.quantity_grams;
-      html += '<div class="meal-item" data-id="' + it.id + '" data-order="' + (it.sort_order != null ? it.sort_order : '') + '" style="padding:6px 0;border-top:1px solid var(--border);">' +
-        '<div class="row" style="font-size:12.5px;padding:0;gap:8px;border-top:none;">' +
+      html += '<div class="meal-item food-row" data-id="' + it.id + '" data-order="' + (it.sort_order != null ? it.sort_order : '') + '">' +
+        '<div class="item-main">' +
           '<span class="drag-grip" title="Maintiens et glisse pour changer l\'ordre"><svg width="12" height="16" viewBox="0 0 12 16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="3" r="1.5"/><circle cx="9" cy="3" r="1.5"/><circle cx="3" cy="8" r="1.5"/><circle cx="9" cy="8" r="1.5"/><circle cx="3" cy="13" r="1.5"/><circle cx="9" cy="13" r="1.5"/></svg></span>' +
-          '<div style="flex:1;">' + esc(f.name) + '</div>' +
-          '<input class="mini-input item-qty" data-item="' + it.id + '" data-unit-weight="' + (isUnit ? f.unit_weight : '') + '" type="number" step="any" value="' + displayQty + '" style="width:60px;text-align:center;">' +
-          '<span style="color:var(--text-faint);">' + (isUnit ? esc(f.unit_label) + '(s)' : 'g') + '</span>' +
-          '<div style="width:70px;text-align:right;color:var(--text-dim);">' + kcal.toFixed(0) + ' kcal</div>' +
-          '<button class="del-item-btn" data-item="' + it.id + '" title="Supprimer" style="background:none;border:none;color:var(--warn);cursor:pointer;font-size:17px;line-height:1;padding:2px 4px;">×</button>' +
+          '<div class="item-name">' + esc(f.name) + '</div>' +
+          '<span class="item-qty-wrap"><input class="mini-input item-qty" data-item="' + it.id + '" data-unit-weight="' + (isUnit ? f.unit_weight : '') + '" type="number" step="any" value="' + displayQty + '" style="width:64px;text-align:center;">' +
+          '<span>' + (isUnit ? esc(f.unit_label) + '(s)' : 'g') + '</span></span>' +
+          '<div class="item-kcal">' + kcal.toFixed(0) + ' kcal</div>' +
+          '<button class="item-del del-item-btn" data-item="' + it.id + '" title="Retirer cet aliment">×</button>' +
         '</div>' +
-        '<div style="font-size:10.5px;color:var(--text-faint);padding:2px 0 0 2px;">' + p.toFixed(1) + 'g P · ' + g.toFixed(1) + 'g G · ' + l.toFixed(1) + 'g L' + (isUnit ? ' · ' + it.quantity_grams.toFixed(0) + 'g au total' : '') + '</div>';
+        '<div class="item-macros"><span><b>' + p.toFixed(1) + '</b> P</span><span><b>' + g.toFixed(1) + '</b> G</span><span><b>' + l.toFixed(1) + '</b> L</span>' + (isUnit ? '<span>' + it.quantity_grams.toFixed(0) + ' g au total</span>' : '') +
+          '<button class="alt-toggle" data-item="' + it.id + '" title="Proposer un aliment équivalent">+ équivalence</button></div>';
       (altsByItem[it.id] || []).forEach(function(a){
         const altIsUnit = a.foods.unit_label && a.foods.unit_weight;
-        const altQtyText = altIsUnit ? fmtQty(a.quantity_grams / a.foods.unit_weight) + ' ' + a.foods.unit_label + '(s)' : a.quantity_grams + 'g';
-        html += '<div class="row" style="font-size:11.5px;padding:4px 0 4px 14px;color:var(--text-dim);border-top:none;">' +
-          '<div style="flex:1;">OU ' + esc(a.foods.name) + ' — ' + altQtyText + '</div>' +
-          '<button class="del-alt-btn" data-alt="' + a.id + '" title="Supprimer" style="background:none;border:none;color:var(--warn);cursor:pointer;font-size:15px;line-height:1;padding:2px 4px;">×</button>' +
+        const altQtyText = altIsUnit ? fmtQty(a.quantity_grams / a.foods.unit_weight) + ' ' + a.foods.unit_label + '(s)' : a.quantity_grams + ' g';
+        html += '<div class="alt-line"><span class="alt-tag">OU</span><span style="flex:1;">' + esc(a.foods.name) + ' — <b style="font-weight:600;color:var(--text);">' + altQtyText + '</b></span>' +
+          '<button class="item-del del-alt-btn" data-alt="' + a.id + '" title="Retirer cette équivalence" style="font-size:16px;">×</button>' +
         '</div>';
       });
-      html += '<div class="mini-form" style="margin:6px 0 0 14px;gap:6px;">' +
+      html += '<div class="mini-form alt-form" data-item="' + it.id + '" style="display:none;">' +
         '<select class="mini-input new-alt-food" data-item="' + it.id + '" style="font-size:11.5px;padding:5px 7px;"></select>' +
-        '<input class="mini-input new-alt-qty" data-item="' + it.id + '" type="number" placeholder="g" style="width:55px;font-size:11.5px;padding:5px 7px;">' +
-        '<button class="btn-ghost add-alt-btn" data-item="' + it.id + '" style="padding:4px 10px;font-size:11px;border-radius:8px;">+ équivalence</button>' +
+        '<input class="mini-input new-alt-qty" data-item="' + it.id + '" type="number" placeholder="g" style="width:60px;font-size:11.5px;padding:5px 7px;">' +
+        '<button class="btn-ghost add-alt-btn" data-item="' + it.id + '" style="padding:4px 12px;font-size:11px;border-radius:8px;">Ajouter</button>' +
         '</div>' +
       '</div>';
     });
-    html += '<div class="row" style="font-weight:600;font-size:12px;padding-top:6px;"><div style="flex:1;">Total</div><div style="text-align:right;">' + totals.p.toFixed(1) + 'P · ' + totals.g.toFixed(1) + 'G · ' + totals.l.toFixed(1) + 'L · ' + totals.kcal.toFixed(0) + ' kcal</div></div>';
+    if (!html) html = '<div class="meal-empty">Aucun aliment pour l\'instant. Ajoute le premier ci-dessous.</div>';
     el.innerHTML = html;
+    // En-tête du repas : calories et macros du repas
+    const mealCard = el.closest('.meal-card');
+    if (mealCard) {
+      mealCard.querySelector('.meal-kcal-val').textContent = Math.round(totals.kcal);
+      mealCard.querySelector('.meal-macros-line').textContent = Math.round(totals.p) + ' P · ' + Math.round(totals.g) + ' G · ' + Math.round(totals.l) + ' L';
+    }
+    el.querySelectorAll('.alt-toggle').forEach(function(btn){
+      btn.addEventListener('click', function(){
+        const form = el.querySelector('.alt-form[data-item="' + btn.dataset.item + '"]');
+        if (form) form.style.display = 'flex';
+        btn.style.display = 'none';
+      });
+    });
     if (onUpdate) onUpdate();
     makeSortable(el, '.meal-item', function(ids){ saveMealItemOrder(el, ids); }, { ignore: 'input,select,textarea,button,a,label' });
 
