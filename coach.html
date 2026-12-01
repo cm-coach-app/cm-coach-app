@@ -1084,6 +1084,13 @@
     const n = normName(f.name);
     return HIGH_GI_WORDS.some(function(w){ return n.indexOf(' ' + w) !== -1; });
   }
+  // Les diètes automatiques se pèsent entièrement CRU : on écarte les aliments cuits ou en conserve.
+  const NOT_RAW_WORDS = ['cuit', 'cuite', 'cuits', 'cuites', 'conserve', 'egoutte', 'egouttee', 'naturel', 'vapeur', 'grille', 'roti', 'bouilli'];
+  function isNotRaw(f){
+    const n = normName(f.name);
+    return NOT_RAW_WORDS.some(function(w){ return n.indexOf(' ' + w + ' ') !== -1; });
+  }
+  const RAW_NOTE = 'Tous les aliments se pèsent crus (avant cuisson).';
   function objectifOptionsHtml(saved){
     const opts = [['0', 'Maintien'], ['-5', 'Perte de poids -5%'], ['-10', 'Perte de poids -10%'], ['-15', 'Perte de poids -15%'], ['-20', 'Perte de poids -20%'],
       ['5', 'Prise de masse +5%'], ['10', 'Prise de masse +10%'], ['15', 'Prise de masse +15%'], ['20', 'Prise de masse +20%']];
@@ -1191,7 +1198,7 @@
   }
   // Choisit les aliments puis ajuste les quantités (protéines, glucides, lipides) pour approcher la cible.
   function buildAutoDiet(variant, allFoods, target){
-    const foods = allFoods.filter(function(f){ return !isHighGI(f); });
+    const foods = allFoods.filter(function(f){ return !isHighGI(f) && !isNotRaw(f); });
     const usedInDay = {};
     const items = [];
     const meals = variant.meals.map(function(meal){
@@ -1271,6 +1278,11 @@
       if (itemRes.error) throw itemRes.error;
       summary.push({ day_type: variant.day_type, totals: plan.totals });
     }
+    // Rappel visible par l'élève : tout se pèse cru (ajouté une seule fois aux notes de la diète).
+    const notes = program.diet_notes || '';
+    if (summary.length && !/\bcrue?s?\b/i.test(notes)) {
+      await supabaseClient.from('programs').update({ diet_notes: notes ? notes + '\n' + RAW_NOTE : RAW_NOTE }).eq('id', program.id);
+    }
     return summary;
   }
 
@@ -1311,7 +1323,7 @@
             '</div>' +
             '<div style="margin-top:16px;display:flex;gap:14px;align-items:center;flex-wrap:wrap;">' +
               '<button class="btn" id="auto-diet-btn">Générer des diètes automatiquement</button>' +
-              '<span style="font-size:11.5px;color:var(--text-dim);flex:1;min-width:220px;">Crée 2 jours types (petit-déjeuner, déjeuner, collation, dîner) avec ta bibliothèque d\'aliments, calés sur ces calories et macros. Glucides à index glycémique bas uniquement. Tu peux tout modifier ensuite.</span>' +
+              '<span style="font-size:11.5px;color:var(--text-dim);flex:1;min-width:220px;">Crée 2 jours types (petit-déjeuner, déjeuner, collation, dîner) avec ta bibliothèque d\'aliments, calés sur ces calories et macros. Glucides à index glycémique bas uniquement, tout en poids cru. Tu peux tout modifier ensuite.</span>' +
             '</div>'
           : '<p style="margin:0;font-size:12.5px;color:var(--text-dim);">Renseigne le poids, la taille, l\'âge et l\'objectif de l\'élève dans l\'onglet Poids pour calculer ses calories et macros et générer des diètes.</p>') +
       '</div>';
