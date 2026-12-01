@@ -106,6 +106,9 @@
   let coachFoods = [];
   let currentWeek = null;
   let dietCalTarget = null;
+  let studentPrograms = [];
+  let selectedProgramId = null;
+  const MAX_WEEKS = 18;
 
   const MEAL_TYPES = ['Petit-déjeuner', 'Déjeuner', 'Collation', 'Dîner', 'Soir'];
 
@@ -223,7 +226,7 @@
   }
   function currentWeekFor(program){
     const days = Math.floor((Date.now() - new Date(program.start_date + 'T00:00:00')) / 86400000);
-    return Math.max(1, Math.min(12, Math.floor(days / 7) + 1));
+    return Math.max(1, Math.min(MAX_WEEKS, Math.floor(days / 7) + 1));
   }
 
   document.querySelectorAll('.logout-trigger').forEach(function(btn){
@@ -265,6 +268,7 @@
     selectedId = id;
     activeTab = 'poids';
     currentWeek = null;
+    selectedProgramId = null;
     renderRoster();
     renderStudentPanel();
   }
@@ -494,8 +498,44 @@
 
   // ---- Shared: active program ----
   async function getActiveProgram(studentId){
-    const { data } = await supabaseClient.from('programs').select('*').eq('student_id', studentId).eq('is_archived', false).order('created_at', { ascending: false }).limit(1).maybeSingle();
-    return data;
+    const { data } = await supabaseClient.from('programs').select('*').eq('student_id', studentId).eq('is_archived', false).order('created_at', { ascending: true });
+    studentPrograms = data || [];
+    if (!studentPrograms.length) return null;
+    return studentPrograms.find(function(p){ return p.id === selectedProgramId; }) || studentPrograms[studentPrograms.length - 1];
+  }
+
+  function programBarHtml(program){
+    let html = '<div class="mini-form" id="program-bar" style="margin-bottom:16px;align-items:center;">';
+    studentPrograms.forEach(function(p, i){
+      const active = p.id === program.id;
+      html += '<div class="tag program-tab" data-prog="' + p.id + '" title="' + esc(p.name) + '" style="cursor:pointer;font-size:12.5px;padding:6px 14px;' + (active ? 'background:var(--accent);color:#191506;' : '') + '">Prog ' + (i + 1) + '</div>';
+    });
+    html += '<div class="tag" id="add-program-btn" style="cursor:pointer;font-size:12.5px;padding:6px 14px;border:1px dashed var(--border);background:transparent;">+ Nouveau programme</div>';
+    html += '</div>';
+    return html;
+  }
+
+  function bindProgramBar(el, reload){
+    el.querySelectorAll('.program-tab').forEach(function(tab){
+      tab.addEventListener('click', function(){
+        if (tab.dataset.prog === selectedProgramId) return;
+        selectedProgramId = tab.dataset.prog;
+        currentWeek = null;
+        reload();
+      });
+    });
+    const addBtn = el.querySelector('#add-program-btn');
+    if (addBtn) addBtn.addEventListener('click', async function(){
+      const defaultName = 'Programme ' + (studentPrograms.length + 1);
+      const name = prompt('Nom du nouveau programme (repart à la semaine 1, l\'ancien est conservé) :', defaultName);
+      if (name === null) return;
+      const { data, error } = await supabaseClient.from('programs').insert({ student_id: selectedId, name: name.trim() || defaultName }).select().single();
+      if (error) { toast(error.message, true); return; }
+      toast('Programme créé.');
+      selectedProgramId = data.id;
+      currentWeek = null;
+      reload();
+    });
   }
 
   // ---- Entraînement tab ----
@@ -521,10 +561,11 @@
 
     const { data: sessions } = await supabaseClient.from('sessions').select('*').eq('program_id', program.id).order('day_order', { ascending: true });
 
-    let html = '<div style="margin-bottom:14px;"><div style="font-weight:600;">' + esc(program.name) + '</div><div style="font-size:11.5px;color:var(--text-faint);">Débuté le ' + program.start_date + '</div></div>';
+    let html = programBarHtml(program);
+    html += '<div style="margin-bottom:14px;"><div style="font-weight:600;">' + esc(program.name) + '</div><div style="font-size:11.5px;color:var(--text-faint);">Débuté le ' + program.start_date + '</div></div>';
     html += '<div style="margin-bottom:6px;font-size:11px;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-faint);font-weight:600;">Semaine (cibles reps/charge propres à chaque semaine)</div>';
     html += '<div class="mini-form" id="week-chips" style="margin-bottom:18px;flex-wrap:wrap;">';
-    for (let w = 1; w <= 12; w++) {
+    for (let w = 1; w <= MAX_WEEKS; w++) {
       html += '<div class="tag week-chip" data-week="' + w + '" style="cursor:pointer;' + (w === currentWeek ? 'background:var(--accent);color:#191506;' : '') + '">S' + w + '</div>';
     }
     html += '</div>';
@@ -536,6 +577,7 @@
       '<button class="btn" id="add-sess-btn">+ Ajouter</button></div>';
     html += '<div id="volume-table" class="card" style="margin-top:18px;"></div>';
     el.innerHTML = html;
+    bindProgramBar(el, function(){ loadEntrainementTab(el); });
 
     async function refreshVolume(){
       const rows = await computeVolumeTable(sessions || [], currentWeek);
@@ -832,7 +874,7 @@
     const calTarget = calorieTarget(dietProf, dietCalWeight);
     dietCalTarget = calTarget;
 
-    el.innerHTML = '<div id="diet-days"></div>' +
+    el.innerHTML = programBarHtml(program) + '<div id="diet-days"></div>' +
       '<div class="mini-form" style="margin-top:10px;">' +
       '<div class="mini-field"><label>Type de jour</label><select id="new-day-type"><option value="training">Jour d\'entraînement</option><option value="off">Jour off</option><option value="diet1">Diète 1</option><option value="diet2">Diète 2</option></select></div>' +
       '<button class="btn" id="add-day-btn">+ Ajouter un jour</button></div>' +
@@ -851,6 +893,7 @@
           : '<p style="margin:0;font-size:12.5px;color:var(--text-dim);">Renseigne le calculateur calorique dans l\'onglet Poids (taille, âge, activité, objectif) pour voir le total ici.</p>') +
       '</div>';
 
+    bindProgramBar(el, function(){ loadDieteTab(el); });
     const daysWrap = document.getElementById('diet-days');
     if (!days || !days.length) {
       daysWrap.innerHTML = '<div class="empty-note" style="padding:8px 0;">Aucun jour de diète pour l\'instant.</div>';
