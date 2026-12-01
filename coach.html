@@ -837,6 +837,10 @@
           { onConflict: 'exercise_id,week' }
         );
         if (error) { toast(error.message, true); return; }
+        ['ex-duration', 'ex-speed', 'ex-incline'].forEach(function(cls){
+          const i = body.querySelector('.' + cls + '[data-id="' + id + '"]');
+          i.style.borderStyle = ''; i.style.borderColor = '';
+        });
         toast('Mis à jour.');
       });
     });
@@ -860,6 +864,7 @@
         { onConflict: 'exercise_id,week' }
       );
       if (error) { toast(error.message, true); return false; }
+      [seriesInput, repsInput, chargeInput].forEach(function(i){ i.style.borderStyle = ''; i.style.borderColor = ''; });
       return true;
     }
 
