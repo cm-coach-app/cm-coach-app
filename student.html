@@ -826,7 +826,7 @@
     const filtersWrap = document.getElementById('aliments-filters');
     if (!myCoachId) { filtersWrap.innerHTML = ''; el.innerHTML = '<div class="empty-note">Bibliothèque non disponible.</div>'; return; }
     if (!aliFoods.length) {
-      const { data: foods } = await supabaseClient.from('foods').select('*').eq('coach_id', myCoachId).order('name', { ascending: true });
+      const { data: foods } = await supabaseClient.from('foods').select('*').eq('coach_id', myCoachId).order('sort_order', { ascending: true, nullsFirst: false }).order('name', { ascending: true });
       aliFoods = foods || [];
     }
     if (!aliFoods.length) { filtersWrap.innerHTML = ''; el.innerHTML = '<div class="empty-note">Ton coach n\'a pas encore ajouté d\'aliments.</div>'; return; }
