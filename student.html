@@ -686,6 +686,63 @@
         if (error) toast(error.message, true); else toast('Enregistré !');
       });
     });
+
+    // ---- Commentaire de fin de séance (visible par le coach) ----
+    if (exercises && exercises.length) {
+      const cSession = currentSessionId, cWeek = currentWeek;
+      const { data: cmt } = await supabaseClient.from('session_comments').select('*').eq('student_id', studentId).eq('session_id', cSession).eq('week', cWeek).maybeSingle();
+      if (cSession !== currentSessionId || cWeek !== currentWeek) return;
+      const oldBox = el.querySelector('.sess-comment-card');
+      if (oldBox) oldBox.remove();
+      const statusText = function(c){
+        if (!c) return '';
+        const d = new Date(c.updated_at || c.created_at).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+        return 'Envoyé le ' + d + (c.coach_seen_at ? ' · lu par ton coach' : '');
+      };
+      const box = document.createElement('div');
+      box.className = 'card sess-comment-card';
+      box.style.marginTop = '14px';
+      box.innerHTML =
+        '<h3 style="margin:0 0 4px;font-size:15px;">Commentaire de fin de séance <span style="color:var(--text-faint);font-weight:500;font-size:12px;">· S' + cWeek + '</span></h3>' +
+        '<p style="margin:0 0 10px;font-size:12px;color:var(--text-dim);line-height:1.5;">Une douleur, un exercice trop dur ou trop facile, un souci de matériel ? Écris-le ici, ton coach le verra.</p>' +
+        '<textarea class="sess-comment" rows="3" maxlength="2000" placeholder="Ex : douleur à l\'épaule sur le développé, charge trop lourde sur le squat…" style="width:100%;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:9px 12px;color:var(--text);font-size:13px;resize:vertical;font-family:inherit;">' + esc(cmt ? cmt.comment : '') + '</textarea>' +
+        '<div style="display:flex;align-items:center;gap:12px;margin-top:10px;flex-wrap:wrap;">' +
+          '<button class="btn sess-comment-send">' + (cmt ? 'Mettre à jour' : 'Envoyer à mon coach') + '</button>' +
+          '<span class="sess-comment-status" style="font-size:11.5px;color:var(--text-faint);">' + statusText(cmt) + '</span>' +
+        '</div>';
+      el.appendChild(box);
+      const input = box.querySelector('.sess-comment');
+      const sendBtn = box.querySelector('.sess-comment-send');
+      const status = box.querySelector('.sess-comment-status');
+      let saved = cmt;
+      sendBtn.addEventListener('click', async function(){
+        const text = input.value.trim();
+        sendBtn.disabled = true;
+        try {
+          if (!text) {
+            if (!saved) { toast('Écris ton commentaire avant de l\'envoyer.', true); return; }
+            const { error: delError } = await supabaseClient.from('session_comments').delete().eq('id', saved.id);
+            if (delError) { toast(delError.message, true); return; }
+            saved = null;
+            status.textContent = '';
+            sendBtn.textContent = 'Envoyer à mon coach';
+            toast('Commentaire supprimé.');
+            return;
+          }
+          const { data, error } = await supabaseClient.from('session_comments').upsert(
+            { student_id: studentId, session_id: cSession, week: cWeek, comment: text, updated_at: new Date().toISOString(), coach_seen_at: null },
+            { onConflict: 'student_id,session_id,week' }
+          ).select().single();
+          if (error) { toast(error.message, true); return; }
+          saved = data;
+          status.textContent = statusText(saved);
+          sendBtn.textContent = 'Mettre à jour';
+          toast('Commentaire envoyé à ton coach !');
+        } finally {
+          sendBtn.disabled = false;
+        }
+      });
+    }
   }
 
   // ---- Diète (élève, lecture seule) ----

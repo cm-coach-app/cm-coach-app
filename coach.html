@@ -107,6 +107,8 @@
   let currentWeek = null;
   let dietCalTarget = null;
   let dietMacroTarget = null;
+  let unseenByStudent = {};
+  let onCommentSeen = null;
   let studentPrograms = [];
   let selectedProgramId = null;
   const MAX_WEEKS = 18;
@@ -336,10 +338,19 @@
       const el = document.createElement('div');
       el.className = 'roster-item' + (s.id === selectedId ? ' active' : '');
       const initials = (s.full_name || '??').slice(0, 2).toUpperCase();
-      el.innerHTML = '<div class="avatar">' + initials + '</div><div><div class="roster-name">' + esc(s.full_name || 'Élève') + '</div></div>';
+      const unseen = unseenByStudent[s.id] || 0;
+      el.innerHTML = '<div class="avatar">' + initials + '</div><div><div class="roster-name">' + esc(s.full_name || 'Élève') + '</div></div>' +
+        (unseen ? '<span title="' + unseen + ' commentaire(s) non lu(s)" style="margin-left:auto;background:var(--accent);color:#191506;font-size:10.5px;font-weight:700;border-radius:999px;min-width:18px;height:18px;display:inline-flex;align-items:center;justify-content:center;padding:0 5px;">' + unseen + '</span>' : '');
       el.addEventListener('click', function(){ selectStudent(s.id); });
       wrap.appendChild(el);
     });
+  }
+  // Commentaires de fin de séance pas encore lus par le coach (pastille dans la liste des élèves).
+  async function refreshUnseen(){
+    const { data } = await supabaseClient.from('session_comments').select('student_id').is('coach_seen_at', null);
+    unseenByStudent = {};
+    (data || []).forEach(function(r){ unseenByStudent[r.student_id] = (unseenByStudent[r.student_id] || 0) + 1; });
+    renderRoster();
   }
 
   function selectStudent(id){
@@ -638,12 +649,33 @@
 
     const { data: sessions } = await supabaseClient.from('sessions').select('*').eq('program_id', program.id).order('day_order', { ascending: true });
 
+    // Commentaires de fin de séance laissés par l'élève (toutes semaines de ce programme)
+    let progComments = [];
+    if (sessions && sessions.length) {
+      const { data: cData } = await supabaseClient.from('session_comments').select('*').eq('student_id', selectedId).in('session_id', sessions.map(function(s){ return s.id; }));
+      progComments = cData || [];
+    }
+    function weekDotHtml(w){
+      const list = progComments.filter(function(c){ return c.week === w; });
+      if (!list.length) return '';
+      const unseen = list.some(function(c){ return !c.coach_seen_at; });
+      const selected = w === currentWeek;
+      const bg = unseen ? (selected ? '#191506' : 'var(--accent)') : (selected ? 'rgba(25,21,6,0.4)' : 'var(--text-faint)');
+      return '<span title="' + (unseen ? 'Nouveau commentaire de l\'élève' : 'Commentaire de l\'élève') + '" style="display:inline-block;width:6px;height:6px;border-radius:50%;margin-left:5px;vertical-align:middle;background:' + bg + ';"></span>';
+    }
+    function sessionMarkerHtml(sess){
+      const c = progComments.find(function(x){ return x.session_id === sess.id && x.week === currentWeek; });
+      if (!c) return '';
+      const unseen = !c.coach_seen_at;
+      return '<span class="tag" style="font-size:10px;padding:2px 8px;margin-left:8px;' + (unseen ? 'background:var(--accent);color:#191506;' : '') + '">' + (unseen ? 'Nouveau commentaire' : 'Commentaire') + '</span>';
+    }
+
     let html = programBarHtml(program);
     html += '<div style="margin-bottom:14px;"><div style="font-weight:600;">' + esc(program.name) + '</div><div style="font-size:11.5px;color:var(--text-faint);">Débuté le ' + program.start_date + '</div></div>';
     html += '<div style="margin-bottom:6px;font-size:11px;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-faint);font-weight:600;">Semaine (cibles reps/charge propres à chaque semaine)</div>';
     html += '<div class="mini-form" id="week-chips" style="margin-bottom:18px;flex-wrap:wrap;">';
     for (let w = 1; w <= MAX_WEEKS; w++) {
-      html += '<div class="tag week-chip" data-week="' + w + '" style="cursor:pointer;' + (w === currentWeek ? 'background:var(--accent);color:#191506;' : '') + '">S' + w + '</div>';
+      html += '<div class="tag week-chip" data-week="' + w + '" style="cursor:pointer;' + (w === currentWeek ? 'background:var(--accent);color:#191506;' : '') + '">S' + w + weekDotHtml(w) + '</div>';
     }
     html += '</div>';
     html += '<div id="sessions-list"></div>';
@@ -665,6 +697,21 @@
     }
     refreshVolume();
 
+    // Quand le coach ouvre une séance et lit le commentaire : on met à jour les pastilles sans recharger.
+    onCommentSeen = function(sessionId, week){
+      progComments.forEach(function(c){
+        if (c.session_id === sessionId && c.week === week && !c.coach_seen_at) c.coach_seen_at = new Date().toISOString();
+      });
+      el.querySelectorAll('.week-chip').forEach(function(chip){
+        const w = parseInt(chip.dataset.week, 10);
+        chip.innerHTML = 'S' + w + weekDotHtml(w);
+      });
+      (sessions || []).forEach(function(sess){
+        const marker = el.querySelector('.sess-marker[data-sess="' + sess.id + '"]');
+        if (marker) marker.innerHTML = sessionMarkerHtml(sess);
+      });
+    };
+
     el.querySelectorAll('.week-chip').forEach(function(chip){
       chip.addEventListener('click', function(){
         currentWeek = parseInt(chip.dataset.week, 10);
@@ -681,7 +728,7 @@
         card.className = 'sub-card';
         card.innerHTML =
           '<div class="sess-head" style="display:flex;justify-content:space-between;align-items:center;cursor:pointer;">' +
-            '<div><b>' + esc(s.name) + '</b> <span style="color:var(--text-faint);font-size:11.5px;">· ' + (s.format === 'circuit' ? 'Circuit' : 'Musculation') + '</span></div>' +
+            '<div><b>' + esc(s.name) + '</b> <span style="color:var(--text-faint);font-size:11.5px;">· ' + (s.format === 'circuit' ? 'Circuit' : 'Musculation') + '</span><span class="sess-marker" data-sess="' + s.id + '">' + sessionMarkerHtml(s) + '</span></div>' +
             '<svg class="chev-btn" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>' +
           '</div><div class="sess-body" style="display:none;margin-top:12px;"></div>';
         sessionsList.appendChild(card);
@@ -706,6 +753,33 @@
       toast('Séance ajoutée.');
       loadTabContent();
     });
+  }
+
+  // Commentaire de fin de séance laissé par l'élève (semaine affichée), sous les exercices de la séance.
+  async function renderSessionComment(body, session){
+    const week = currentWeek;
+    const { data: c } = await supabaseClient.from('session_comments').select('*').eq('student_id', selectedId).eq('session_id', session.id).eq('week', week).maybeSingle();
+    if (week !== currentWeek) return;
+    const old = body.querySelector('.sess-comment-card');
+    if (old) old.remove();
+    const when = c ? new Date(c.updated_at || c.created_at).toLocaleString('fr-FR', { day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }) : '';
+    const box = document.createElement('div');
+    box.className = 'sess-comment-card';
+    box.style.cssText = 'margin-top:14px;padding:12px 14px;border-radius:10px;background:var(--surface-3);border-left:3px solid ' + (c ? 'var(--accent)' : 'var(--border)') + ';';
+    box.innerHTML = '<div style="font-size:11px;text-transform:uppercase;letter-spacing:0.05em;color:var(--text-faint);font-weight:600;margin-bottom:6px;">Commentaire de l\'élève — S' + week + (c ? ' · ' + esc(when) : '') + '</div>' +
+      (c
+        ? '<div style="font-size:13px;line-height:1.55;white-space:pre-wrap;">' + esc(c.comment) + '</div>'
+        : '<div style="font-size:12px;color:var(--text-faint);font-style:italic;">Aucun commentaire cette semaine.</div>');
+    const anchor = body.querySelector('.new-ex-name');
+    const form = anchor ? anchor.closest('.mini-form') : null;
+    if (form) form.before(box); else body.appendChild(box);
+    if (c && !c.coach_seen_at) {
+      const { error } = await supabaseClient.rpc('mark_comments_seen', { p_session: session.id, p_week: week });
+      if (!error) {
+        if (onCommentSeen) onCommentSeen(session.id, week);
+        refreshUnseen();
+      }
+    }
   }
 
   async function renderExercises(body, session, onUpdate){
@@ -896,6 +970,7 @@
       '<div class="mini-field" style="flex:1;min-width:160px;"><label>Lien YouTube (optionnel)</label><input class="new-ex-youtube" type="url" placeholder="https://youtube.com/..."></div>' +
       '<button class="btn add-ex-btn" style="padding:9px 16px;">+ Ajouter</button></div>';
     body.innerHTML = html;
+    renderSessionComment(body, session);
 
     body.querySelectorAll('.ex-duration, .ex-speed, .ex-incline').forEach(function(input){
       input.addEventListener('change', async function(){
@@ -1729,6 +1804,7 @@
     const { data: studentRows } = await supabaseClient.from('profiles').select('id, full_name').eq('coach_id', coachId).eq('role', 'student');
     students = (studentRows || []).map(function(s){ return { id: s.id, full_name: s.full_name }; });
     renderRoster();
+    refreshUnseen();
   })();
 </script>
 </body>
