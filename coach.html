@@ -106,6 +106,7 @@
   let coachFoods = [];
   let currentWeek = null;
   let dietCalTarget = null;
+  let dietMacroTarget = null;
   let studentPrograms = [];
   let selectedProgramId = null;
   const MAX_WEEKS = 18;
@@ -172,7 +173,7 @@
     { weak: true, groups: ['Dorsaux', 'Biceps'], keywords: ['tirage'] }
   ];
   function normName(s){
-    return ' ' + (s || '').toLowerCase().normalize('NFD').replace(/[^\x00-\x7f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+    return ' ' + (s || '').toLowerCase().replace(/œ/g, 'oe').normalize('NFD').replace(/[^\x00-\x7f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
   }
   function detectMuscleGroups(name){
     let n = normName(name);
@@ -437,23 +438,16 @@
           '</select>' +
         '</div>' +
         '<div class="mini-field" style="flex:1;min-width:190px;"><label>Objectif</label>' +
-          '<select id="cal-objectif">' +
-            '<option value="0"' + (savedObjectif === '0' ? ' selected' : '') + '>Maintien</option>' +
-            '<option value="-5"' + (savedObjectif === '-5' ? ' selected' : '') + '>Perte de poids -5%</option>' +
-            '<option value="-10"' + (savedObjectif === '-10' ? ' selected' : '') + '>Perte de poids -10%</option>' +
-            '<option value="-15"' + (savedObjectif === '-15' ? ' selected' : '') + '>Perte de poids -15%</option>' +
-            '<option value="-20"' + (savedObjectif === '-20' ? ' selected' : '') + '>Perte de poids -20%</option>' +
-            '<option value="5"' + (savedObjectif === '5' ? ' selected' : '') + '>Prise de masse +5%</option>' +
-            '<option value="10"' + (savedObjectif === '10' ? ' selected' : '') + '>Prise de masse +10%</option>' +
-            '<option value="15"' + (savedObjectif === '15' ? ' selected' : '') + '>Prise de masse +15%</option>' +
-            '<option value="20"' + (savedObjectif === '20' ? ' selected' : '') + '>Prise de masse +20%</option>' +
-          '</select>' +
+          '<select id="cal-objectif">' + objectifOptionsHtml(savedObjectif) + '</select>' +
         '</div>' +
       '</div>' +
       '<div class="stat-grid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));" id="cal-results">' +
         statTile('BMR (métabolisme de base)', '—', false, 'cal-bmr') +
         statTile('Maintenance', '—', false, 'cal-maintenance') +
         statTile('Objectif final', '—', true, 'cal-final') +
+        statTile('Protéines', '—', false, 'cal-p') +
+        statTile('Glucides', '—', false, 'cal-g') +
+        statTile('Lipides', '—', false, 'cal-l') +
       '</div>' +
     '</div>';
 
@@ -527,6 +521,7 @@
         document.getElementById('cal-bmr').textContent = '—';
         document.getElementById('cal-maintenance').textContent = '—';
         document.getElementById('cal-final').textContent = '—';
+        ['cal-p', 'cal-g', 'cal-l'].forEach(function(id){ document.getElementById(id).textContent = '—'; });
         return;
       }
       const bmr = sexe === 'h'
@@ -537,6 +532,10 @@
       document.getElementById('cal-bmr').textContent = Math.round(bmr) + ' kcal';
       document.getElementById('cal-maintenance').textContent = Math.round(maintenance) + ' kcal';
       document.getElementById('cal-final').textContent = Math.round(final) + ' kcal';
+      const macros = macroTargets(final, poids, objectif);
+      document.getElementById('cal-p').textContent = Math.round(macros.p) + ' g';
+      document.getElementById('cal-g').textContent = Math.round(macros.g) + ' g';
+      document.getElementById('cal-l').textContent = Math.round(macros.l) + ' g';
     }
     ['cal-sexe', 'cal-poids', 'cal-taille', 'cal-age', 'cal-activite', 'cal-objectif'].forEach(function(id){
       document.getElementById(id).addEventListener('input', recalcCalories);
@@ -1064,6 +1063,217 @@
     });
   }
 
+  // ---- Diète automatique ----
+  // Cibles quotidiennes : protéines 2 g/kg (2,2 g/kg en perte de poids), lipides entre 0,8 et 1,2 g/kg
+  // (0,9 en perte, 1,0 au maintien, 1,2 en prise de masse), glucides = le reste des calories.
+  // Si les glucides tombent sous 20 % des kcal, on baisse d'abord les lipides (jusqu'à 0,8 g/kg), puis les protéines (jusqu'à 2 g/kg).
+  function macroTargets(kcal, weight, objectifPct){
+    const pKg = objectifPct < 0 ? 2.2 : 2.0;
+    const lKg = objectifPct < 0 ? 0.9 : (objectifPct > 0 ? 1.2 : 1.0);
+    let p = pKg * weight;
+    let l = lKg * weight;
+    const gMin = 0.2 * kcal / 4;
+    let g = (kcal - 4 * p - 9 * l) / 4;
+    if (g < gMin) { l = Math.max(0.8 * weight, (kcal - 4 * p - 4 * gMin) / 9); g = (kcal - 4 * p - 9 * l) / 4; }
+    if (g < gMin) { p = Math.max(2.0 * weight, (kcal - 9 * l - 4 * gMin) / 4); g = (kcal - 4 * p - 9 * l) / 4; }
+    return { kcal: kcal, p: p, g: Math.max(g, 0), l: l };
+  }
+  // Aliments à index glycémique élevé : jamais choisis automatiquement (pic de glycémie).
+  const HIGH_GI_WORDS = ['pomme de terre', 'pommes de terre', 'baguette', 'pain blanc', 'pain de mie', 'semoule', 'corn flakes', 'cornflakes', 'miel', 'sucre', 'confiture', 'sirop', 'jus', 'datte', 'raisin sec', 'ananas', 'pasteque', 'puree', 'banane'];
+  function isHighGI(f){
+    const n = normName(f.name);
+    return HIGH_GI_WORDS.some(function(w){ return n.indexOf(' ' + w) !== -1; });
+  }
+  function objectifOptionsHtml(saved){
+    const opts = [['0', 'Maintien'], ['-5', 'Perte de poids -5%'], ['-10', 'Perte de poids -10%'], ['-15', 'Perte de poids -15%'], ['-20', 'Perte de poids -20%'],
+      ['5', 'Prise de masse +5%'], ['10', 'Prise de masse +10%'], ['15', 'Prise de masse +15%'], ['20', 'Prise de masse +20%']];
+    return opts.map(function(o){ return '<option value="' + o[0] + '"' + (o[0] === saved ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('');
+  }
+  // Rôle d'un aliment de la bibliothèque : d'après sa catégorie, sinon d'après ses macros.
+  function foodRole(f){
+    const c = normName(f.category).trim();
+    if (c.indexOf('proteine') === 0) return 'protein';
+    if (c.indexOf('feculent') === 0) return 'carb';
+    if (c.indexOf('matiere') === 0) return 'fat';
+    if (c.indexOf('legume') === 0) return 'veg';
+    const k = Math.max(f.kcal_per_100g || 0, 1);
+    if (f.protein_per_100g * 4 / k > 0.45) return 'protein';
+    if (f.carbs_per_100g * 4 / k > 0.65) return 'carb';
+    if (f.fat_per_100g * 9 / k > 0.7) return 'fat';
+    return 'other';
+  }
+  // Deux jours types. Chaque case : rôle, aliments préférés (mots-clés, par ordre), calories de départ (k).
+  // Les cases protein / carb / fat sont recalculées pour atteindre les cibles ; veg et fruit restent fixes.
+  const AUTO_DIETS = [
+    { day_type: 'diet1', meals: [
+      { name: 'Petit-déjeuner', items: [
+        { role: 'carb', prefs: ['flocon', 'avoine', 'seigle'], k: 220 },
+        { role: 'protein', prefs: ['whey', 'skyr'], k: 110 },
+        { role: 'fruit', prefs: ['myrtille', 'fruit rouge', 'pomme'], not: ['terre'], k: 70 },
+        { role: 'fat', prefs: ['amande', 'cajou', 'cacahuete'], k: 90 }
+      ] },
+      { name: 'Déjeuner', items: [
+        { role: 'protein', prefs: ['poulet', 'dinde', 'steak', 'poisson'], k: 190 },
+        { role: 'carb', prefs: ['quinoa', 'boulgour', 'lentille', 'basmati'], k: 270 },
+        { role: 'veg', prefs: ['legume', 'brocoli', 'poivron', 'champignon'], k: 60 },
+        { role: 'fat', prefs: ['huile', 'avocat'], k: 90 }
+      ] },
+      { name: 'Collation', items: [
+        { role: 'protein', prefs: ['skyr', 'whey'], k: 80 },
+        { role: 'fruit', prefs: ['pomme', 'myrtille', 'fruit rouge'], not: ['terre'], k: 90 },
+        { role: 'fat', prefs: ['cajou', 'amande', 'cacahuete'], k: 80 }
+      ] },
+      { name: 'Dîner', items: [
+        { role: 'protein', prefs: ['saumon', 'poisson', 'steak', 'poulet'], k: 220 },
+        { role: 'carb', prefs: ['lentille', 'boulgour', 'patate', 'basmati', 'quinoa'], k: 230 },
+        { role: 'veg', prefs: ['brocoli', 'legume', 'champignon', 'poivron'], k: 60 },
+        { role: 'fat', prefs: ['huile', 'avocat'], k: 90 }
+      ] }
+    ] },
+    { day_type: 'diet2', meals: [
+      { name: 'Petit-déjeuner', items: [
+        { role: 'protein', prefs: ['oeuf'], k: 200 },
+        { role: 'carb', prefs: ['seigle', 'flocon', 'avoine'], k: 180 },
+        { role: 'fruit', prefs: ['fruit rouge', 'myrtille', 'pomme'], not: ['terre'], k: 60 },
+        { role: 'fat', prefs: ['avocat', 'amande', 'cacahuete'], k: 60 }
+      ] },
+      { name: 'Déjeuner', items: [
+        { role: 'protein', prefs: ['steak', 'poulet', 'dinde'], k: 200 },
+        { role: 'carb', prefs: ['boulgour', 'lentille', 'quinoa', 'basmati'], k: 270 },
+        { role: 'veg', prefs: ['poivron', 'champignon', 'legume', 'brocoli'], k: 60 },
+        { role: 'fat', prefs: ['huile', 'avocat'], k: 90 }
+      ] },
+      { name: 'Collation', items: [
+        { role: 'protein', prefs: ['whey', 'skyr'], k: 120 },
+        { role: 'fruit', prefs: ['pomme', 'myrtille', 'fruit rouge'], not: ['terre'], k: 90 },
+        { role: 'fat', prefs: ['cacahuete', 'cajou', 'amande'], k: 90 }
+      ] },
+      { name: 'Dîner', items: [
+        { role: 'protein', prefs: ['poisson', 'saumon', 'poulet'], k: 180 },
+        { role: 'carb', prefs: ['basmati', 'lentille', 'patate', 'quinoa'], k: 230 },
+        { role: 'veg', prefs: ['brocoli', 'legume', 'champignon'], k: 60 },
+        { role: 'fat', prefs: ['avocat', 'huile'], k: 100 }
+      ] }
+    ] }
+  ];
+  function pickAutoFood(slot, usedInMeal, usedInDay, foods){
+    function free(f, avoidDay){ return !usedInMeal[f.id] && !(avoidDay && usedInDay[f.id]); }
+    function byPrefs(avoidDay){
+      for (let i = 0; i < slot.prefs.length; i++) {
+        const kw = slot.prefs[i];
+        const f = foods.find(function(x){
+          const n = normName(x.name);
+          if (n.indexOf(' ' + kw) === -1) return false;
+          if (slot.not && slot.not.some(function(w){ return n.indexOf(' ' + w) !== -1; })) return false;
+          return free(x, avoidDay);
+        });
+        if (f) return f;
+      }
+      return null;
+    }
+    const found = byPrefs(true) || byPrefs(false);
+    if (found) return found;
+    if (slot.role === 'fruit') return null;
+    const sameRole = foods.filter(function(x){ return foodRole(x) === slot.role; });
+    return sameRole.find(function(x){ return free(x, true); }) || sameRole.find(function(x){ return free(x, false); }) || null;
+  }
+  function roundAutoQty(it){
+    const f = it.food;
+    if (f.unit_label && f.unit_weight) {
+      const units = Math.round(it.qty / f.unit_weight);
+      if (units < 1 && it.fruit) { it.drop = true; return; }
+      it.qty = Math.max(1, units) * f.unit_weight;
+    } else {
+      if (it.fruit && it.qty < 15) { it.drop = true; return; }
+      const step = it.qty < 30 ? 1 : (it.qty < 100 ? 5 : 10);
+      it.qty = Math.max(step, Math.round(it.qty / step) * step);
+    }
+  }
+  // Choisit les aliments puis ajuste les quantités (protéines, glucides, lipides) pour approcher la cible.
+  function buildAutoDiet(variant, allFoods, target){
+    const foods = allFoods.filter(function(f){ return !isHighGI(f); });
+    const usedInDay = {};
+    const items = [];
+    const meals = variant.meals.map(function(meal){
+      const usedInMeal = {};
+      const mealItems = [];
+      meal.items.forEach(function(slot){
+        const food = pickAutoFood(slot, usedInMeal, usedInDay, foods);
+        if (!food || !(food.kcal_per_100g > 0)) return;
+        usedInMeal[food.id] = true; usedInDay[food.id] = true;
+        const base = slot.k / food.kcal_per_100g * 100;
+        // Les fruits suivent le groupe « glucides » (ils peuvent diminuer ou disparaître si la cible est très basse).
+        const isFruit = slot.role === 'fruit';
+        const it = { food: food, role: isFruit ? 'carb' : slot.role, fruit: isFruit, qty: base, min: base * (isFruit ? 0.05 : 0.2), max: base * (isFruit ? 1.5 : 3.5), scaled: slot.role !== 'veg' };
+        if (!it.scaled) roundAutoQty(it);
+        mealItems.push(it); items.push(it);
+      });
+      return { name: meal.name, items: mealItems };
+    });
+    const macroOf = { protein: 'p', carb: 'g', fat: 'l' };
+    function contribution(f, m){ return m === 'p' ? f.protein_per_100g : (m === 'g' ? f.carbs_per_100g : f.fat_per_100g); }
+    function solve(iterations){
+      for (let iter = 0; iter < iterations; iter++) {
+        ['fat', 'protein', 'carb'].forEach(function(role){
+          const m = macroOf[role];
+          let mine = 0, others = 0;
+          items.forEach(function(it){
+            if (it.drop) return;
+            const v = contribution(it.food, m) * it.qty / 100;
+            if (it.role === role && it.scaled && !it.locked) mine += v; else others += v;
+          });
+          if (mine <= 0.001) return;
+          const ratio = Math.max(0.5, Math.min(2, (target[m] - others) / mine));
+          items.forEach(function(it){
+            if (it.role === role && it.scaled && !it.locked && !it.drop) it.qty = Math.max(it.min, Math.min(it.max, it.qty * ratio));
+          });
+        });
+      }
+    }
+    // 1re passe : quantités continues, arrondies ; 2e passe : les aliments comptés à l'unité (œufs, fruits) sont figés
+    // et le reste est recalculé pour absorber l'écart d'arrondi.
+    solve(80);
+    items.forEach(function(it){ if (it.scaled) roundAutoQty(it); });
+    items.forEach(function(it){ if (it.food.unit_label && it.food.unit_weight) it.locked = true; });
+    solve(40);
+    items.forEach(function(it){ if (it.scaled && !it.locked && !it.drop) roundAutoQty(it); });
+    meals.forEach(function(m){ m.items = m.items.filter(function(it){ return !it.drop; }); });
+    const totals = { kcal: 0, p: 0, g: 0, l: 0 };
+    items.filter(function(it){ return !it.drop; }).forEach(function(it){
+      const k = it.qty / 100;
+      totals.kcal += it.food.kcal_per_100g * k; totals.p += it.food.protein_per_100g * k;
+      totals.g += it.food.carbs_per_100g * k; totals.l += it.food.fat_per_100g * k;
+    });
+    return { meals: meals, totals: totals };
+  }
+  // Crée les jours, repas et aliments dans le programme (sans rien supprimer).
+  async function createAutoDiets(program, target){
+    const summary = [];
+    let stamp = Date.now();
+    for (const variant of AUTO_DIETS) {
+      const plan = buildAutoDiet(variant, coachFoods, target);
+      const meals = plan.meals.filter(function(m){ return m.items.length; });
+      if (!meals.length) continue;
+      const dayRes = await supabaseClient.from('diet_days').insert({ program_id: program.id, day_type: variant.day_type }).select().single();
+      if (dayRes.error) throw dayRes.error;
+      const mealRes = await supabaseClient.from('meals').insert(meals.map(function(m, i){
+        return { diet_day_id: dayRes.data.id, name: m.name, meal_order: i + 1 };
+      })).select();
+      if (mealRes.error) throw mealRes.error;
+      const rows = [];
+      meals.forEach(function(m, i){
+        const mealRow = mealRes.data.find(function(r){ return r.meal_order === i + 1; });
+        m.items.forEach(function(it){
+          rows.push({ meal_id: mealRow.id, food_id: it.food.id, quantity_grams: it.qty, created_at: new Date(stamp++).toISOString() });
+        });
+      });
+      const itemRes = await supabaseClient.from('meal_items').insert(rows);
+      if (itemRes.error) throw itemRes.error;
+      summary.push({ day_type: variant.day_type, totals: plan.totals });
+    }
+    return summary;
+  }
+
   // ---- Diète tab ----
   async function loadDieteTab(el){
     const program = await getActiveProgram(selectedId);
@@ -1084,27 +1294,62 @@
     const dietCalWeight = latestEntry ? latestEntry.weight : (dietGoals ? dietGoals.start_weight : null);
     const calTarget = calorieTarget(dietProf, dietCalWeight);
     dietCalTarget = calTarget;
+    const dietObjPct = (dietProf && dietProf.calorie_objective_pct != null) ? dietProf.calorie_objective_pct : 0;
+    dietMacroTarget = (calTarget && dietCalWeight != null) ? macroTargets(calTarget.final, dietCalWeight, dietObjPct) : null;
 
-    el.innerHTML = programBarHtml(program) + '<div id="diet-days"></div>' +
+    const objectiveCard = '<div class="card" style="margin-bottom:18px;">' +
+        '<h4 style="margin:0 0 4px;font-size:13.5px;">Objectif quotidien</h4>' +
+        (dietMacroTarget
+          ? '<p style="margin:0 0 12px;font-size:11.5px;color:var(--text-dim);">Calculé depuis le profil de l\'élève (dernier poids, taille, âge, activité) et l\'objectif choisi. Protéines ≥ 2 g/kg, lipides entre 0,8 et 1,2 g/kg, le reste en glucides.</p>' +
+            '<div class="mini-form" style="margin-bottom:14px;"><div class="mini-field" style="flex:1;min-width:210px;"><label>Objectif</label><select id="diet-objectif">' + objectifOptionsHtml(String(dietObjPct)) + '</select></div></div>' +
+            '<div class="stat-grid" style="grid-template-columns:repeat(auto-fit,minmax(110px,1fr));">' +
+              statTile('Maintenance', Math.round(calTarget.maintenance) + ' kcal') +
+              statTile('Objectif', Math.round(calTarget.final) + ' kcal', true) +
+              statTile('Protéines', Math.round(dietMacroTarget.p) + ' g') +
+              statTile('Glucides', Math.round(dietMacroTarget.g) + ' g') +
+              statTile('Lipides', Math.round(dietMacroTarget.l) + ' g') +
+            '</div>' +
+            '<div style="margin-top:16px;display:flex;gap:14px;align-items:center;flex-wrap:wrap;">' +
+              '<button class="btn" id="auto-diet-btn">Générer des diètes automatiquement</button>' +
+              '<span style="font-size:11.5px;color:var(--text-dim);flex:1;min-width:220px;">Crée 2 jours types (petit-déjeuner, déjeuner, collation, dîner) avec ta bibliothèque d\'aliments, calés sur ces calories et macros. Glucides à index glycémique bas uniquement. Tu peux tout modifier ensuite.</span>' +
+            '</div>'
+          : '<p style="margin:0;font-size:12.5px;color:var(--text-dim);">Renseigne le poids, la taille, l\'âge et l\'objectif de l\'élève dans l\'onglet Poids pour calculer ses calories et macros et générer des diètes.</p>') +
+      '</div>';
+
+    el.innerHTML = programBarHtml(program) + objectiveCard + '<div id="diet-days"></div>' +
       '<div class="mini-form" style="margin-top:10px;">' +
       '<div class="mini-field"><label>Type de jour</label><select id="new-day-type"><option value="training">Jour d\'entraînement</option><option value="off">Jour off</option><option value="diet1">Diète 1</option><option value="diet2">Diète 2</option></select></div>' +
       '<button class="btn" id="add-day-btn">+ Ajouter un jour</button></div>' +
       '<div class="mini-field" style="margin-top:20px;">' +
       '<label>Notes générales (hydratation, compléments, etc.)</label>' +
       '<textarea id="diet-notes" rows="3" placeholder="Ex: Boire 2L d\'eau par jour. Prendre 1 gélule de probiotique le matin à jeun." style="width:100%;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;padding:9px 12px;color:var(--text);font-size:13px;resize:vertical;">' + esc(program.diet_notes || '') + '</textarea>' +
-      '</div>' +
-      '<div class="card" style="margin-top:20px;">' +
-        '<h4 style="margin:0 0 4px;font-size:13.5px;">Objectif calorique quotidien</h4>' +
-        (calTarget
-          ? '<p style="margin:0 0 12px;font-size:11.5px;color:var(--text-dim);">Calculé depuis l\'onglet Poids (dernier poids, taille, âge, activité, objectif).</p>' +
-            '<div class="stat-grid" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr));">' +
-              statTile('Maintenance', Math.round(calTarget.maintenance) + ' kcal') +
-              statTile('Objectif à atteindre', Math.round(calTarget.final) + ' kcal', true) +
-            '</div>'
-          : '<p style="margin:0;font-size:12.5px;color:var(--text-dim);">Renseigne le calculateur calorique dans l\'onglet Poids (taille, âge, activité, objectif) pour voir le total ici.</p>') +
       '</div>';
 
     bindProgramBar(el, function(){ loadDieteTab(el); });
+
+    const objSel = document.getElementById('diet-objectif');
+    if (objSel) objSel.addEventListener('change', async function(){
+      const { error } = await supabaseClient.from('profiles').update({ calorie_objective_pct: parseInt(objSel.value, 10) }).eq('id', selectedId);
+      if (error) { toast(error.message, true); return; }
+      toast('Objectif enregistré.');
+      loadTabContent();
+    });
+    const autoBtn = document.getElementById('auto-diet-btn');
+    if (autoBtn) autoBtn.addEventListener('click', async function(){
+      if (days && days.length && !confirm('Ce programme a déjà des jours de diète. Les nouvelles diètes seront ajoutées à la suite (rien n\'est supprimé). Continuer ?')) return;
+      autoBtn.disabled = true;
+      autoBtn.textContent = 'Création en cours…';
+      try {
+        const summary = await createAutoDiets(program, dietMacroTarget);
+        if (!summary.length) { toast('Pas assez d\'aliments dans ta bibliothèque (il faut au moins des protéines et des féculents).', true); autoBtn.disabled = false; autoBtn.textContent = 'Générer des diètes automatiquement'; return; }
+        toast(summary.length + ' diètes créées : ' + summary.map(function(s){ return Math.round(s.totals.kcal) + ' kcal · ' + Math.round(s.totals.p) + 'P ' + Math.round(s.totals.g) + 'G ' + Math.round(s.totals.l) + 'L'; }).join(' / '));
+        loadTabContent();
+      } catch (e) {
+        toast((e && e.message) || 'Erreur pendant la création des diètes.', true);
+        autoBtn.disabled = false;
+        autoBtn.textContent = 'Générer des diètes automatiquement';
+      }
+    });
     const daysWrap = document.getElementById('diet-days');
     if (!days || !days.length) {
       daysWrap.innerHTML = '<div class="empty-note" style="padding:8px 0;">Aucun jour de diète pour l\'instant.</div>';
@@ -1166,6 +1411,9 @@
         '<div style="font-size:11.5px;color:var(--text-dim);margin-top:4px;">' + totals.p.toFixed(1) + 'g P · ' + totals.g.toFixed(1) + 'g G · ' + totals.l.toFixed(1) + 'g L</div>' +
         (delta !== null
           ? '<div style="font-size:11px;color:' + (delta < 0 ? 'var(--warn)' : 'var(--text-faint)') + ';margin-top:6px;">Objectif ' + Math.round(dietCalTarget.final) + ' kcal · ' + (delta >= 0 ? 'reste ' + Math.round(delta) + ' kcal' : 'dépassement de ' + Math.round(Math.abs(delta)) + ' kcal') + '</div>'
+          : '') +
+        (dietMacroTarget
+          ? '<div style="font-size:11px;color:var(--text-faint);margin-top:3px;">Cibles : ' + Math.round(dietMacroTarget.p) + 'g P · ' + Math.round(dietMacroTarget.g) + 'g G · ' + Math.round(dietMacroTarget.l) + 'g L</div>'
           : '') +
       '</div>';
     }

@@ -190,7 +190,7 @@
     { weak: true, groups: ['Dorsaux', 'Biceps'], keywords: ['tirage'] }
   ];
   function normName(s){
-    return ' ' + (s || '').toLowerCase().normalize('NFD').replace(/[^\x00-\x7f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
+    return ' ' + (s || '').toLowerCase().replace(/œ/g, 'oe').normalize('NFD').replace(/[^\x00-\x7f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim() + ' ';
   }
   function detectMuscleGroups(name){
     let n = normName(name);
