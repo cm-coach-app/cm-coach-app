@@ -696,8 +696,8 @@
       if (ok < Math.max(1, n - 1)) return null;
       const base = Math.max(pt.target_charge == null ? 0 : pt.target_charge, maxCharge == null ? 0 : maxCharge);
       if (!base) return null;
-      const inc = ok === n ? 2 : 1;
-      return { series: pt.target_series, reps: pt.target_reps, charge: base + inc, inc: inc, ok: ok, n: n };
+      const inc = ok === n ? 2 : 1.5;
+      return { series: pt.target_series, reps: pt.target_reps, charge: Math.round((base + inc) * 2) / 2, ok: ok, n: n };
     }
     function photoFor(exId){ return photos.find(function(p){ return p.exercise_id === exId; }); }
     function exerciseById(exId){ return (exercises || []).find(function(e){ return e.id === exId; }); }
@@ -740,7 +740,7 @@
     const suggCount = (exercises || []).filter(function(e){ return suggestionFor(e); }).length;
     if (suggCount >= 2) {
       html += '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 0 10px;font-size:12px;color:var(--accent);">' +
-        '<span>' + suggCount + ' augmentations de charge suggérées pour S' + currentWeek + ' (d\'après S' + prevWeek + ').</span>' +
+        '<span>' + suggCount + ' charges calculées pour S' + currentWeek + ' d\'après S' + prevWeek + '.</span>' +
         '<button class="btn sugg-validate-all" style="padding:6px 14px;font-size:12px;">Tout valider</button></div>';
     }
     (exercises || []).forEach(function(ex){
@@ -807,7 +807,7 @@
         '<input class="mini-input ex-superset-label" list="superset-labels" data-id="' + ex.id + '" type="text" value="' + esc(ex.superset_label || '') + '" placeholder="Superset : nom du partenaire" style="width:170px;text-align:center;">' +
         '</div>' +
         (sug ? '<div class="sugg-line" data-id="' + ex.id + '" style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:11.5px;color:var(--accent);">' +
-          '<span>Suggestion S' + currentWeek + ' : ' + sug.charge + ' kg (+' + sug.inc + ' kg, ' + sug.ok + '/' + sug.n + ' séries réussies en S' + prevWeek + '). Modifie si tu veux.</span>' +
+          '<span>Charge calculée d\'après S' + prevWeek + ' (' + sug.ok + '/' + sug.n + ' séries réussies). Valide ou modifie la valeur.</span>' +
           '<button class="btn btn-ghost sugg-validate" data-id="' + ex.id + '" style="padding:3px 12px;font-size:11px;">Valider</button></div>' : '') +
         '<input class="mini-input ex-youtube" data-id="' + ex.id + '" type="url" value="' + esc(ex.youtube_url || '') + '" placeholder="Lien YouTube (optionnel)" style="font-size:11.5px;">' +
         (realiseLine ? '<div style="font-size:11px;' + (hasLog ? 'color:var(--text-dim);' : 'color:var(--text-faint);font-style:italic;') + '">' + realiseLine + '</div>' : '') +
