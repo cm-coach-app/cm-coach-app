@@ -141,6 +141,16 @@
 
   function fmt1(n){ return Number(n).toFixed(1); }
   function fmtQty(n){ return Number(n.toFixed(2)).toString(); }
+  function isCardio(name){
+    return (name || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9 ]/g, '').indexOf('tapis') !== -1;
+  }
+  function cardioText(duration, speed, incline){
+    const parts = [];
+    if (duration != null) parts.push(duration + ' min');
+    if (speed != null) parts.push(speed + ' km/h');
+    if (incline != null) parts.push('incl. ' + incline + '%');
+    return parts.join(' · ');
+  }
 
   const MUSCLE_GROUPS = ['Quadriceps', 'Ischio-jambiers', 'Fessiers', 'Mollets', 'Pectoraux', 'Dorsaux', 'Trapèzes', 'Lombaires', 'Épaules', 'Biceps', 'Triceps', 'Abdominaux'];
   const MUSCLE_KEYWORDS = [
@@ -182,14 +192,14 @@
     const { data: exs } = await supabaseClient.from('exercises').select('id, session_id, name, muscle_groups').in('session_id', sessionIds);
     const exIds = (exs || []).map(function(e){ return e.id; });
     const { data: targetData } = exIds.length
-      ? await supabaseClient.from('exercise_targets').select('exercise_id, target_series').in('exercise_id', exIds).eq('week', week)
+      ? await supabaseClient.from('exercise_targets').select('exercise_id, week, target_series').in('exercise_id', exIds).lte('week', week)
       : { data: [] };
     const volume = {}; const freqSessions = {};
     MUSCLE_GROUPS.forEach(function(g){ volume[g] = 0; freqSessions[g] = new Set(); });
     (exs || []).forEach(function(ex){
       const groups = (ex.muscle_groups && ex.muscle_groups.length) ? ex.muscle_groups : detectMuscleGroups(ex.name);
-      const t = (targetData || []).find(function(x){ return x.exercise_id === ex.id; });
-      const series = t && t.target_series != null ? t.target_series : 0;
+      const t = (targetData || []).filter(function(x){ return x.exercise_id === ex.id && x.target_series != null; }).sort(function(a, b){ return b.week - a.week; })[0];
+      const series = t ? t.target_series : 0;
       if (series > 0) {
         groups.forEach(function(g){
           if (MUSCLE_GROUPS.indexOf(g) === -1) return;
@@ -507,8 +517,19 @@
     const exIds = (exercises || []).map(function(e){ return e.id; });
     const { data: logs } = await supabaseClient.from('exercise_logs').select('*').in('exercise_id', exIds).eq('week', currentWeek);
     const { data: weekTargets } = exIds.length
-      ? await supabaseClient.from('exercise_targets').select('*').in('exercise_id', exIds).eq('week', currentWeek)
+      ? await supabaseClient.from('exercise_targets').select('*').in('exercise_id', exIds).lte('week', currentWeek)
       : { data: [] };
+    const CARRY_FIELDS = ['target_series', 'target_reps', 'target_charge', 'target_duration', 'target_speed', 'target_incline'];
+    function effectiveTarget(exId){
+      const rows = (weekTargets || []).filter(function(x){ return x.exercise_id === exId; }).sort(function(a, b){ return b.week - a.week; });
+      if (!rows.length) return undefined;
+      const out = {};
+      CARRY_FIELDS.forEach(function(f){
+        const r = rows.find(function(x){ return x[f] != null; });
+        out[f] = r ? r[f] : null;
+      });
+      return out;
+    }
     const { data: photos } = exIds.length
       ? await supabaseClient.from('exercise_photos').select('*').in('exercise_id', exIds)
       : { data: [] };
@@ -543,11 +564,14 @@
 
     let html = '';
     (exercises || []).forEach(function(ex){
-      const t = (weekTargets || []).find(function(wt){ return wt.exercise_id === ex.id; });
+      const t = effectiveTarget(ex.id);
       const photo = (photos || []).find(function(p){ return p.exercise_id === ex.id; });
+      const cardio = isCardio(ex.name);
       const seriesCount = (t && t.target_series != null) ? t.target_series : 4;
-      const target = seriesCount + ' séries · ' + (t && t.target_reps != null ? t.target_reps : '?') + ' × ' + (t && t.target_charge != null ? t.target_charge + ' kg' : '—') +
-        (ex.rest_time ? ' · repos ' + esc(ex.rest_time) : '');
+      const target = cardio
+        ? (cardioText(t && t.target_duration, t && t.target_speed, t && t.target_incline) || '—')
+        : seriesCount + ' séries · ' + (t && t.target_reps != null ? t.target_reps : '?') + ' × ' + (t && t.target_charge != null ? t.target_charge + ' kg' : '—') +
+          (ex.rest_time ? ' · repos ' + esc(ex.rest_time) : '');
       const sColor = supersetColor[ex.id];
       const groupMates = groupFor(ex).filter(function(e){ return e.id !== ex.id; });
       html += '<div class="sub-card"' + (sColor ? ' style="border-left:3px solid ' + sColor + ';"' : '') + '>' +
@@ -562,7 +586,19 @@
         '<span style="font-size:11px;color:var(--text-faint);">' + (photo ? 'Photo de la plaque' : 'Ajouter une photo de la plaque') + '</span>' +
         '</div>' +
         '<div style="display:flex;gap:8px;flex-wrap:wrap;" data-ex="' + ex.id + '">';
-      for (let s = 1; s <= seriesCount; s++) {
+      if (cardio) {
+        const cl = (logs || []).find(function(l){ return l.exercise_id === ex.id && l.series === 1; });
+        const fieldVal = function(v){ return v != null ? v : ''; };
+        html += '<div style="background:var(--surface-3);border-radius:8px;padding:8px;display:flex;gap:8px;flex-wrap:wrap;">' +
+          '<div><div style="font-size:10px;color:var(--text-faint);text-transform:uppercase;margin-bottom:6px;">Durée (min)</div>' +
+            '<input class="mini-input log-duration" data-ex="' + ex.id + '" type="number" step="any" min="0" placeholder="min" value="' + fieldVal(cl && cl.duration) + '" style="width:72px;text-align:center;"></div>' +
+          '<div><div style="font-size:10px;color:var(--text-faint);text-transform:uppercase;margin-bottom:6px;">Vitesse (km/h)</div>' +
+            '<input class="mini-input log-speed" data-ex="' + ex.id + '" type="number" step="0.1" min="0" placeholder="km/h" value="' + fieldVal(cl && cl.speed) + '" style="width:72px;text-align:center;"></div>' +
+          '<div><div style="font-size:10px;color:var(--text-faint);text-transform:uppercase;margin-bottom:6px;">Inclinaison (%)</div>' +
+            '<input class="mini-input log-incline" data-ex="' + ex.id + '" type="number" step="0.5" min="0" placeholder="%" value="' + fieldVal(cl && cl.incline) + '" style="width:72px;text-align:center;"></div>' +
+          '</div>';
+      }
+      for (let s = 1; !cardio && s <= seriesCount; s++) {
         const existing = (logs || []).find(function(l){ return l.exercise_id === ex.id && l.series === s; });
         html += '<div style="background:var(--surface-3);border-radius:8px;padding:8px;">' +
           '<div style="font-size:10px;color:var(--text-faint);text-transform:uppercase;margin-bottom:6px;">Série ' + s + '</div>' +
@@ -615,6 +651,18 @@
     el.querySelectorAll('.log-reps, .log-charge').forEach(function(input){
       input.addEventListener('change', function(){
         saveSeries(this.dataset.ex, parseInt(this.dataset.series, 10));
+      });
+    });
+
+    el.querySelectorAll('.log-duration, .log-speed, .log-incline').forEach(function(input){
+      input.addEventListener('change', async function(){
+        const exId = this.dataset.ex;
+        function val(cls){ const v = el.querySelector('.' + cls + '[data-ex="' + exId + '"]').value; return v === '' ? null : parseFloat(v); }
+        const { error } = await supabaseClient.from('exercise_logs').upsert(
+          { exercise_id: exId, week: currentWeek, series: 1, duration: val('log-duration'), speed: val('log-speed'), incline: val('log-incline') },
+          { onConflict: 'exercise_id,week,series' }
+        );
+        if (error) toast(error.message, true); else toast('Enregistré !');
       });
     });
   }
