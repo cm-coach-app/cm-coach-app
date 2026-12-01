@@ -134,7 +134,7 @@
   const DAY_TYPE_LABELS = { training: "Jour d'entraînement", off: 'Jour off', diet1: 'Diète 1', diet2: 'Diète 2' };
   function dayTypeLabel(type){ return DAY_TYPE_LABELS[type] || type; }
 
-  const MUSCLE_GROUPS = ['Quadriceps', 'Ischio-jambiers', 'Fessiers', 'Mollets', 'Pectoraux', 'Dorsaux', 'Trapèzes', 'Lombaires', 'Épaules', 'Biceps', 'Triceps', 'Abdominaux'];
+  const MUSCLE_GROUPS = ['Quadriceps', 'Ischio-jambiers', 'Fessiers', 'Adducteurs', 'Mollets', 'Pectoraux', 'Dorsaux', 'Trapèzes', 'Lombaires', 'Épaules', 'Biceps', 'Triceps', 'Abdominaux'];
   // Détection du groupe musculaire d'après le nom de l'exercice.
   // Le nom est mis en minuscules sans accents ni ponctuation ; un mot-clé doit correspondre au DÉBUT d'un mot
   // (« fente » trouve « fentes », mais « row » ne trouve plus « arrow »).
@@ -149,6 +149,8 @@
     { groups: ['Ischio-jambiers', 'Fessiers'], keywords: ['souleve de terre', 'sdt', 'deadlift', 'romanian', 'roumain', 'rdl', 'jambes tendues', 'jambe tendue'] },
     { groups: ['Fessiers'], keywords: ['fessier', 'hip thrust', 'glute', 'pont fessier', 'bassin', 'abducteur', 'abduction', 'fire hydrant'] },
     { groups: ['Fessiers'], keywords: ['kick back', 'kickback'], unless: ['triceps'] },
+    { groups: ['Adducteurs'], keywords: ['adducteur', 'adduction'] },
+    { groups: ['Autre'], keywords: ['burpee', 'burpess', 'jumping jack', 'corde a sauter'] },
     { groups: ['Quadriceps', 'Fessiers', 'Épaules'], keywords: ['thruster'] },
     { groups: ['Quadriceps', 'Fessiers'], keywords: ['squat', 'goblet', 'gobelet', 'fente', 'presse', 'leg press', 'step up', 'montee sur banc'] },
     { groups: ['Quadriceps'], keywords: ['leg extension', 'extension jambe', 'extension de jambe', 'quadriceps'] },
@@ -166,6 +168,7 @@
     { groups: ['Biceps'], keywords: ['biceps', 'marteau', 'hammer', 'pupitre', 'preacher'] },
     { weak: true, groups: ['Épaules'], keywords: ['elevation', 'raise', 'lateral'] },
     { weak: true, groups: ['Biceps'], keywords: ['curl'] },
+    { weak: true, groups: ['Quadriceps', 'Fessiers'], keywords: ['press'] },
     { weak: true, groups: ['Dorsaux', 'Biceps'], keywords: ['tirage'] }
   ];
   function normName(s){
