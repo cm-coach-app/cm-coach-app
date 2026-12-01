@@ -1345,8 +1345,8 @@
       const rows = [];
       meals.forEach(function(m, i){
         const mealRow = mealRes.data.find(function(r){ return r.meal_order === i + 1; });
-        m.items.forEach(function(it){
-          rows.push({ meal_id: mealRow.id, food_id: it.food.id, quantity_grams: it.qty, created_at: new Date(stamp++).toISOString() });
+        m.items.forEach(function(it, k){
+          rows.push({ meal_id: mealRow.id, food_id: it.food.id, quantity_grams: it.qty, sort_order: k + 1, created_at: new Date(stamp++).toISOString() });
         });
       });
       const itemRes = await supabaseClient.from('meal_items').insert(rows);
@@ -1552,7 +1552,9 @@
         if (!foodId || isNaN(qty) || qty <= 0) { toast('Choisis un aliment et une quantité.', true); return; }
         const food = coachFoods.find(function(f){ return f.id === foodId; });
         const grams = (food && food.unit_label && food.unit_weight) ? qty * food.unit_weight : qty;
-        const { error } = await supabaseClient.from('meal_items').insert({ meal_id: mealId, food_id: foodId, quantity_grams: grams });
+        const { data: lastItem } = await supabaseClient.from('meal_items').select('sort_order').eq('meal_id', mealId).order('sort_order', { ascending: false, nullsFirst: false }).limit(1);
+        const nextOrder = ((lastItem && lastItem[0] && lastItem[0].sort_order != null) ? lastItem[0].sort_order : 0) + 1;
+        const { error } = await supabaseClient.from('meal_items').insert({ meal_id: mealId, food_id: foodId, quantity_grams: grams, sort_order: nextOrder });
         if (error) { toast(error.message, true); return; }
         await renderMealItems(block.querySelector('.meal-items'), mealId, refreshDayTotal);
         block.querySelector('.new-item-qty').value = '';
@@ -1589,7 +1591,7 @@
   }
 
   async function renderMealItems(el, mealId, onUpdate){
-    const { data: items } = await supabaseClient.from('meal_items').select('*, foods(*)').eq('meal_id', mealId).order('created_at', { ascending: true });
+    const { data: items } = await supabaseClient.from('meal_items').select('*, foods(*)').eq('meal_id', mealId).order('sort_order', { ascending: true, nullsFirst: false }).order('created_at', { ascending: true });
     const itemIds = (items || []).map(function(it){ return it.id; });
     let altsByItem = {};
     if (itemIds.length) {
@@ -1608,8 +1610,9 @@
       totals.p += p; totals.g += g; totals.l += l; totals.kcal += kcal;
       const isUnit = f.unit_label && f.unit_weight;
       const displayQty = isUnit ? fmtQty(it.quantity_grams / f.unit_weight) : it.quantity_grams;
-      html += '<div style="padding:6px 0;border-top:1px solid var(--border);">' +
+      html += '<div class="meal-item" data-id="' + it.id + '" data-order="' + (it.sort_order != null ? it.sort_order : '') + '" style="padding:6px 0;border-top:1px solid var(--border);">' +
         '<div class="row" style="font-size:12.5px;padding:0;gap:8px;border-top:none;">' +
+          '<span class="drag-grip" title="Maintiens et glisse pour changer l\'ordre"><svg width="12" height="16" viewBox="0 0 12 16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="3" r="1.5"/><circle cx="9" cy="3" r="1.5"/><circle cx="3" cy="8" r="1.5"/><circle cx="9" cy="8" r="1.5"/><circle cx="3" cy="13" r="1.5"/><circle cx="9" cy="13" r="1.5"/></svg></span>' +
           '<div style="flex:1;">' + esc(f.name) + '</div>' +
           '<input class="mini-input item-qty" data-item="' + it.id + '" data-unit-weight="' + (isUnit ? f.unit_weight : '') + '" type="number" step="any" value="' + displayQty + '" style="width:60px;text-align:center;">' +
           '<span style="color:var(--text-faint);">' + (isUnit ? esc(f.unit_label) + '(s)' : 'g') + '</span>' +
@@ -1635,6 +1638,7 @@
     html += '<div class="row" style="font-weight:600;font-size:12px;padding-top:6px;"><div style="flex:1;">Total</div><div style="text-align:right;">' + totals.p.toFixed(1) + 'P · ' + totals.g.toFixed(1) + 'G · ' + totals.l.toFixed(1) + 'L · ' + totals.kcal.toFixed(0) + ' kcal</div></div>';
     el.innerHTML = html;
     if (onUpdate) onUpdate();
+    makeSortable(el, '.meal-item', function(ids){ saveMealItemOrder(el, ids); }, { ignore: 'input,select,textarea,button,a,label' });
 
     el.querySelectorAll('.new-alt-food').forEach(function(sel){
       coachFoods.forEach(function(f){
@@ -1744,7 +1748,7 @@
       card.className = 'food-card sortable';
       card.dataset.id = f.id;
       card.innerHTML =
-        '<div class="food-top"><span class="food-grip" title="Maintiens et glisse pour changer l\'ordre"><svg width="12" height="16" viewBox="0 0 12 16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="3" r="1.5"/><circle cx="9" cy="3" r="1.5"/><circle cx="3" cy="8" r="1.5"/><circle cx="9" cy="8" r="1.5"/><circle cx="3" cy="13" r="1.5"/><circle cx="9" cy="13" r="1.5"/></svg></span><div class="food-name">' + esc(f.name) + '</div><span class="cat-tag">' + esc(cat) + '</span></div>' +
+        '<div class="food-top"><span class="drag-grip" title="Maintiens et glisse pour changer l\'ordre"><svg width="12" height="16" viewBox="0 0 12 16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="3" r="1.5"/><circle cx="9" cy="3" r="1.5"/><circle cx="3" cy="8" r="1.5"/><circle cx="9" cy="8" r="1.5"/><circle cx="3" cy="13" r="1.5"/><circle cx="9" cy="13" r="1.5"/></svg></span><div class="food-name">' + esc(f.name) + '</div><span class="cat-tag">' + esc(cat) + '</span></div>' +
         (f.benefit_note ? '<p class="food-note">' + esc(f.benefit_note) + '</p>' : '') +
         '<div class="macro-row">' +
           '<div class="macro-item"><div class="macro-num">' + f.protein_per_100g + 'g</div><div class="macro-lbl">Prot</div></div>' +
@@ -1755,14 +1759,11 @@
         (f.unit_label ? '<div class="food-unit">1 ' + esc(f.unit_label) + ' ≈ ' + f.unit_weight + 'g</div>' : '');
       wrap.appendChild(card);
     });
-    enableFoodReorder(wrap);
+    makeSortable(wrap, '.food-card', saveFoodOrder, {});
   }
 
-  // ---- Changer l'ordre des aliments en glissant-déposant ----
-  // Souris : maintenir n'importe où sur la carte puis déplacer. Tactile : glisser la poignée (les 6 points).
-  function foodIdsInDom(wrap){
-    return Array.prototype.map.call(wrap.querySelectorAll('.food-card'), function(c){ return c.dataset.id; });
-  }
+  // ---- Changer l'ordre en glissant-déposant (aliments, lignes d'un repas) ----
+  // Souris : maintenir n'importe où sur l'élément puis déplacer. Tactile : glisser la poignée (les 6 points).
   function scrollParentOf(el){
     let p = el.parentElement;
     while (p && p !== document.body && p !== document.documentElement) {
@@ -1772,110 +1773,135 @@
     }
     return window;
   }
-  function enableFoodReorder(wrap){
-    wrap.querySelectorAll('.food-card').forEach(function(card){
-      card.addEventListener('pointerdown', function(e){
+  // container : parent direct des éléments ; itemSelector : les éléments déplaçables (avec data-id)
+  // onChange(ids) : appelé avec les data-id dans le nouvel ordre ; opts.ignore : champs/boutons qui ne lancent pas le glissement
+  function makeSortable(container, itemSelector, onChange, opts){
+    opts = opts || {};
+    function idsInDom(){
+      return Array.prototype.map.call(container.querySelectorAll(itemSelector), function(c){ return c.dataset.id; });
+    }
+    container.querySelectorAll(itemSelector).forEach(function(item){
+      item.addEventListener('pointerdown', function(e){
         if (e.button !== 0) return;
-        if (e.pointerType !== 'mouse' && !e.target.closest('.food-grip')) return;
-        startFoodDrag(wrap, card, e);
+        if (opts.ignore && e.target.closest(opts.ignore)) return;
+        if (e.pointerType !== 'mouse' && !e.target.closest('.drag-grip')) return;
+        startDrag(item, e);
       });
     });
-  }
-  function startFoodDrag(wrap, card, downEvent){
-    const startX = downEvent.clientX, startY = downEvent.clientY;
-    const originalNext = card.nextElementSibling;
-    const originalOrder = foodIdsInDom(wrap);
-    const scroller = scrollParentOf(wrap);
-    let started = false, placeholder = null, offsetX = 0, offsetY = 0, lastX = startX, lastY = startY, raf = null;
+    function startDrag(item, downEvent){
+      const parent = item.parentNode;
+      const startX = downEvent.clientX, startY = downEvent.clientY;
+      const originalNext = item.nextElementSibling;
+      const originalOrder = idsInDom();
+      const savedStyle = item.getAttribute('style');
+      const scroller = scrollParentOf(container);
+      let started = false, placeholder = null, offsetX = 0, offsetY = 0, lastX = startX, lastY = startY, raf = null;
 
-    function begin(){
-      started = true;
-      const rect = card.getBoundingClientRect();
-      offsetX = startX - rect.left; offsetY = startY - rect.top;
-      placeholder = document.createElement('div');
-      placeholder.className = 'food-placeholder';
-      placeholder.style.height = rect.height + 'px';
-      wrap.insertBefore(placeholder, card);
-      card.classList.add('is-dragging');
-      card.style.cssText = 'position:fixed;left:' + rect.left + 'px;top:' + rect.top + 'px;width:' + rect.width + 'px;height:' + rect.height + 'px;z-index:1000;pointer-events:none;margin:0;transition:none;transform:scale(1.03) rotate(1.2deg);';
-      document.body.style.userSelect = 'none';
-      document.body.style.cursor = 'grabbing';
-      const sel = window.getSelection && window.getSelection();
-      if (sel) sel.removeAllRanges();
-      loop();
-    }
-    function place(ref){
-      if (ref === placeholder || placeholder.nextSibling === ref) return;
-      wrap.insertBefore(placeholder, ref);
-    }
-    function update(){
-      card.style.left = (lastX - offsetX) + 'px';
-      card.style.top = (lastY - offsetY) + 'px';
-      const cards = Array.prototype.filter.call(wrap.querySelectorAll('.food-card'), function(c){ return c !== card; });
-      for (let i = 0; i < cards.length; i++) {
-        const r = cards[i].getBoundingClientRect();
-        if (lastX >= r.left && lastX <= r.right && lastY >= r.top && lastY <= r.bottom) {
-          const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-          const before = lastY < cy - r.height * 0.2 ? true : (lastY > cy + r.height * 0.2 ? false : lastX < cx);
-          place(before ? cards[i] : cards[i].nextSibling);
-          return;
+      function begin(){
+        started = true;
+        const rect = item.getBoundingClientRect();
+        offsetX = startX - rect.left; offsetY = startY - rect.top;
+        placeholder = document.createElement('div');
+        placeholder.className = 'food-placeholder';
+        placeholder.style.height = rect.height + 'px';
+        parent.insertBefore(placeholder, item);
+        item.classList.add('is-dragging');
+        item.style.cssText = (savedStyle || '') + ';position:fixed;left:' + rect.left + 'px;top:' + rect.top + 'px;width:' + rect.width + 'px;height:' + rect.height + 'px;z-index:1000;pointer-events:none;margin:0;transition:none;transform:scale(1.02) rotate(0.8deg);';
+        document.body.style.userSelect = 'none';
+        document.body.style.cursor = 'grabbing';
+        const sel = window.getSelection && window.getSelection();
+        if (sel) sel.removeAllRanges();
+        loop();
+      }
+      function place(ref){
+        if (ref === placeholder || placeholder.nextSibling === ref) return;
+        parent.insertBefore(placeholder, ref);
+      }
+      function update(){
+        item.style.left = (lastX - offsetX) + 'px';
+        item.style.top = (lastY - offsetY) + 'px';
+        const others = Array.prototype.filter.call(container.querySelectorAll(itemSelector), function(c){ return c !== item; });
+        for (let i = 0; i < others.length; i++) {
+          const r = others[i].getBoundingClientRect();
+          if (lastX >= r.left && lastX <= r.right && lastY >= r.top && lastY <= r.bottom) {
+            const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+            const before = lastY < cy - r.height * 0.2 ? true : (lastY > cy + r.height * 0.2 ? false : lastX < cx);
+            place(before ? others[i] : others[i].nextSibling);
+            return;
+          }
+        }
+        // Pointeur hors des éléments : sous le dernier -> à la fin, au-dessus du premier -> au début
+        if (others.length) {
+          const first = others[0].getBoundingClientRect(), last = others[others.length - 1].getBoundingClientRect();
+          const w = container.getBoundingClientRect();
+          if (lastX >= w.left && lastX <= w.right) {
+            if (lastY > last.bottom) place(others[others.length - 1].nextSibling);
+            else if (lastY < first.top) place(others[0]);
+          }
         }
       }
-      // Pointeur hors des cartes : tout en bas -> à la fin, tout en haut -> au début
-      if (cards.length) {
-        const first = cards[0].getBoundingClientRect(), last = cards[cards.length - 1].getBoundingClientRect();
-        const w = wrap.getBoundingClientRect();
-        if (lastX >= w.left && lastX <= w.right) {
-          if (lastY > last.bottom) place(null);
-          else if (lastY < first.top) place(cards[0]);
+      function loop(){
+        if (!started) return;
+        const margin = 70, maxSpeed = 18;
+        let dy = 0;
+        if (lastY < margin) dy = -maxSpeed * (1 - Math.max(lastY, 0) / margin);
+        else if (lastY > window.innerHeight - margin) dy = maxSpeed * (1 - Math.max(window.innerHeight - lastY, 0) / margin);
+        if (dy) { scroller.scrollBy(0, dy); update(); }
+        raf = requestAnimationFrame(loop);
+      }
+      function onMove(e){
+        if (e.pointerId !== downEvent.pointerId) return;
+        lastX = e.clientX; lastY = e.clientY;
+        if (!started) {
+          if (Math.hypot(lastX - startX, lastY - startY) < 6) return;
+          begin();
+        }
+        update();
+        if (e.cancelable) e.preventDefault();
+      }
+      function finish(commit){
+        document.removeEventListener('pointermove', onMove);
+        document.removeEventListener('pointerup', onUp);
+        document.removeEventListener('pointercancel', onCancel);
+        document.removeEventListener('keydown', onKey);
+        if (!started) return;
+        started = false;
+        cancelAnimationFrame(raf);
+        item.classList.remove('is-dragging');
+        if (savedStyle == null) item.removeAttribute('style'); else item.setAttribute('style', savedStyle);
+        if (commit) parent.insertBefore(item, placeholder); else parent.insertBefore(item, originalNext);
+        placeholder.remove();
+        document.body.style.userSelect = '';
+        document.body.style.cursor = '';
+        if (commit) {
+          const now = idsInDom();
+          if (now.join(',') !== originalOrder.join(',')) onChange(now);
         }
       }
+      function onUp(e){ if (e.pointerId === downEvent.pointerId) finish(true); }
+      function onCancel(e){ if (e.pointerId === downEvent.pointerId) finish(false); }
+      function onKey(e){ if (e.key === 'Escape') finish(false); }
+      document.addEventListener('pointermove', onMove, { passive: false });
+      document.addEventListener('pointerup', onUp);
+      document.addEventListener('pointercancel', onCancel);
+      document.addEventListener('keydown', onKey);
     }
-    function loop(){
-      if (!started) return;
-      const margin = 70, maxSpeed = 18;
-      let dy = 0;
-      if (lastY < margin) dy = -maxSpeed * (1 - Math.max(lastY, 0) / margin);
-      else if (lastY > window.innerHeight - margin) dy = maxSpeed * (1 - Math.max(window.innerHeight - lastY, 0) / margin);
-      if (dy) { scroller.scrollBy(0, dy); update(); }
-      raf = requestAnimationFrame(loop);
-    }
-    function onMove(e){
-      if (e.pointerId !== downEvent.pointerId) return;
-      lastX = e.clientX; lastY = e.clientY;
-      if (!started) {
-        if (Math.hypot(lastX - startX, lastY - startY) < 6) return;
-        begin();
-      }
-      update();
-      if (e.cancelable) e.preventDefault();
-    }
-    function finish(commit){
-      document.removeEventListener('pointermove', onMove);
-      document.removeEventListener('pointerup', onUp);
-      document.removeEventListener('pointercancel', onCancel);
-      document.removeEventListener('keydown', onKey);
-      if (!started) return;
-      started = false;
-      cancelAnimationFrame(raf);
-      card.classList.remove('is-dragging');
-      card.style.cssText = '';
-      if (commit) wrap.insertBefore(card, placeholder); else wrap.insertBefore(card, originalNext);
-      placeholder.remove();
-      document.body.style.userSelect = '';
-      document.body.style.cursor = '';
-      if (commit) {
-        const now = foodIdsInDom(wrap);
-        if (now.join(',') !== originalOrder.join(',')) saveFoodOrder(now);
-      }
-    }
-    function onUp(e){ if (e.pointerId === downEvent.pointerId) finish(true); }
-    function onCancel(e){ if (e.pointerId === downEvent.pointerId) finish(false); }
-    function onKey(e){ if (e.key === 'Escape') finish(false); }
-    document.addEventListener('pointermove', onMove, { passive: false });
-    document.addEventListener('pointerup', onUp);
-    document.addEventListener('pointercancel', onCancel);
-    document.addEventListener('keydown', onKey);
+  }
+  // Ordre des lignes (aliments) d'un repas de la diète : on réécrit sort_order de 1 à n pour ce repas.
+  async function saveMealItemOrder(container, ids){
+    const changes = [];
+    ids.forEach(function(id, idx){
+      const el = container.querySelector('.meal-item[data-id="' + id + '"]');
+      if (el && String(el.dataset.order) !== String(idx + 1)) changes.push({ id: id, n: idx + 1, el: el });
+    });
+    const results = await Promise.all(changes.map(function(c){
+      return supabaseClient.from('meal_items').update({ sort_order: c.n }).eq('id', c.id);
+    }));
+    const failed = results.find(function(r){ return r.error; });
+    if (failed) { toast(failed.error.message, true); return false; }
+    changes.forEach(function(c){ c.el.dataset.order = c.n; });
+    toast('Ordre enregistré.');
+    return true;
   }
   // Enregistre le nouvel ordre : les aliments affichés se réorganisent entre leurs places actuelles
   // (si un filtre est actif, les autres catégories ne bougent pas).
