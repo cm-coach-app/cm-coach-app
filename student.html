@@ -793,7 +793,7 @@
     const program = await getStudentProgram();
     if (!program) { el.innerHTML = '<div class="card empty-note">Ton coach n\'a pas encore préparé ta diète.</div>'; return; }
 
-    const { data: days } = await supabaseClient.from('diet_days').select('*').eq('program_id', program.id);
+    const { data: days } = await supabaseClient.from('diet_days').select('*').eq('program_id', program.id).order('created_at', { ascending: true }).order('id', { ascending: true });
     if (!days || !days.length) {
       el.innerHTML = programBarHtml(program) + '<div class="card empty-note">Ton coach n\'a pas encore préparé ta diète pour ce programme.</div>';
       bindProgramBar(el, loadDiete);

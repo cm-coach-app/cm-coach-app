@@ -663,6 +663,19 @@
       const { data, error } = await supabaseClient.from('programs').insert({ student_id: selectedId, name: name.trim() || defaultName }).select().single();
       if (error) { toast(error.message, true); return; }
       toast('Programme créé.');
+      // Proposer de reprendre la diète du programme qu'on quitte (évite de la retaper)
+      const prev = studentPrograms.find(function(p){ return p.id === selectedProgramId; }) || studentPrograms[studentPrograms.length - 1];
+      if (prev) {
+        const { data: prevDays } = await supabaseClient.from('diet_days').select('id').eq('program_id', prev.id).limit(1);
+        if (prevDays && prevDays.length && confirm('Reprendre aussi la diète de « ' + prev.name + ' » dans ce nouveau programme ?\nOK = copier la diète, Annuler = programme sans diète.')) {
+          try {
+            await copyDietFromProgram(prev.id, data);
+            toast('Programme créé avec la diète copiée.');
+          } catch (e) {
+            toast((e && e.message) || 'La diète n\'a pas pu être copiée.', true);
+          }
+        }
+      }
       selectedProgramId = data.id;
       currentWeek = null;
       reload();
@@ -1405,6 +1418,79 @@
     return summary;
   }
 
+  // Copie toute la diète d'un programme vers un autre (jours, repas, aliments, équivalences, options non comptées, ordre).
+  // Rien n'est supprimé dans le programme de destination : les jours copiés s'ajoutent à la suite.
+  async function copyDietFromProgram(sourceId, target){
+    const { data: srcDays, error: dayErr } = await supabaseClient.from('diet_days').select('*').eq('program_id', sourceId).order('created_at', { ascending: true }).order('id', { ascending: true });
+    if (dayErr) throw dayErr;
+    const result = { days: 0, meals: 0, items: 0 };
+    if (!srcDays || !srcDays.length) return result;
+    const dayIds = srcDays.map(function(d){ return d.id; });
+    const { data: srcMeals, error: mealErr } = await supabaseClient.from('meals').select('*').in('diet_day_id', dayIds).order('meal_order', { ascending: true });
+    if (mealErr) throw mealErr;
+    const mealIds = (srcMeals || []).map(function(m){ return m.id; });
+    let srcItems = [];
+    if (mealIds.length) {
+      const { data: itemData, error: itemErr } = await supabaseClient.from('meal_items').select('*').in('meal_id', mealIds).order('sort_order', { ascending: true, nullsFirst: false }).order('created_at', { ascending: true });
+      if (itemErr) throw itemErr;
+      srcItems = itemData || [];
+    }
+    let srcAlts = [];
+    if (srcItems.length) {
+      const { data: altData, error: altErr } = await supabaseClient.from('meal_item_alternatives').select('*').in('meal_item_id', srcItems.map(function(i){ return i.id; })).order('created_at', { ascending: true });
+      if (altErr) throw altErr;
+      srcAlts = altData || [];
+    }
+    let stamp = Date.now();
+    for (const day of srcDays) {
+      const dayRes = await supabaseClient.from('diet_days').insert({ program_id: target.id, day_type: day.day_type, created_at: new Date(stamp++).toISOString() }).select().single();
+      if (dayRes.error) throw dayRes.error;
+      result.days++;
+      const meals = (srcMeals || []).filter(function(m){ return m.diet_day_id === day.id; });
+      if (!meals.length) continue;
+      const mealRes = await supabaseClient.from('meals').insert(meals.map(function(m, i){
+        return { diet_day_id: dayRes.data.id, name: m.name, meal_order: i + 1, count_in_total: m.count_in_total !== false };
+      })).select();
+      if (mealRes.error) throw mealRes.error;
+      result.meals += meals.length;
+      const newMealByOrder = {};
+      mealRes.data.forEach(function(r){ newMealByOrder[r.meal_order] = r; });
+      // Aliments de chaque repas (ordre conservé : sort_order 1..n par repas)
+      const itemRows = [];
+      const srcItemFor = {};
+      meals.forEach(function(m, i){
+        const newMeal = newMealByOrder[i + 1];
+        srcItems.filter(function(it){ return it.meal_id === m.id; }).forEach(function(it, k){
+          srcItemFor[newMeal.id + '|' + (k + 1)] = it;
+          itemRows.push({ meal_id: newMeal.id, food_id: it.food_id, quantity_grams: it.quantity_grams, sort_order: k + 1, created_at: new Date(stamp++).toISOString() });
+        });
+      });
+      if (!itemRows.length) continue;
+      const itemRes = await supabaseClient.from('meal_items').insert(itemRows).select();
+      if (itemRes.error) throw itemRes.error;
+      result.items += itemRows.length;
+      // Équivalences (« OU ... ») rattachées au nouvel aliment correspondant
+      const altRows = [];
+      itemRes.data.forEach(function(newItem){
+        const srcItem = srcItemFor[newItem.meal_id + '|' + newItem.sort_order];
+        if (!srcItem) return;
+        srcAlts.filter(function(a){ return a.meal_item_id === srcItem.id; }).forEach(function(a){
+          altRows.push({ meal_item_id: newItem.id, food_id: a.food_id, quantity_grams: a.quantity_grams, created_at: new Date(stamp++).toISOString() });
+        });
+      });
+      if (altRows.length) {
+        const altRes = await supabaseClient.from('meal_item_alternatives').insert(altRows);
+        if (altRes.error) throw altRes.error;
+      }
+    }
+    // Notes de la diète : reprises seulement si le programme de destination n'en a pas
+    const { data: srcProg } = await supabaseClient.from('programs').select('diet_notes').eq('id', sourceId).single();
+    if (srcProg && srcProg.diet_notes && !target.diet_notes) {
+      await supabaseClient.from('programs').update({ diet_notes: srcProg.diet_notes }).eq('id', target.id);
+    }
+    return result;
+  }
+
   // ---- Diète tab ----
   async function loadDieteTab(el){
     const program = await getActiveProgram(selectedId);
@@ -1418,7 +1504,7 @@
       return;
     }
 
-    const { data: days } = await supabaseClient.from('diet_days').select('*').eq('program_id', program.id).order('id', { ascending: true });
+    const { data: days } = await supabaseClient.from('diet_days').select('*').eq('program_id', program.id).order('created_at', { ascending: true }).order('id', { ascending: true });
     const { data: dietProf } = await supabaseClient.from('profiles').select('height_cm, age, sex, activity_level, calorie_objective_pct').eq('id', selectedId).single();
     const { data: latestEntry } = await supabaseClient.from('weight_entries').select('weight').eq('student_id', selectedId).order('entry_date', { ascending: false }).limit(1).maybeSingle();
     const { data: dietGoals } = await supabaseClient.from('weight_goals').select('start_weight').eq('student_id', selectedId).maybeSingle();
@@ -1447,7 +1533,18 @@
           : '<p style="margin:0;font-size:12.5px;color:var(--text-dim);">Renseigne le poids, la taille, l\'âge et l\'objectif de l\'élève dans l\'onglet Poids pour calculer ses calories et macros et générer des diètes.</p>') +
       '</div>';
 
-    el.innerHTML = programBarHtml(program) + objectiveCard + '<div id="diet-days"></div>' +
+    // Reprendre la diète d'un autre programme de cet élève (ex. Prog 1 -> Prog 2)
+    const otherProgs = studentPrograms.filter(function(p){ return p.id !== program.id; });
+    const copyCard = otherProgs.length
+      ? '<div class="add-row" style="margin-bottom:18px;">' +
+          '<div class="mini-field" style="flex:1;min-width:220px;"><label>Reprendre la diète d\'un autre programme</label><select id="copy-diet-src">' +
+            otherProgs.map(function(p){ return '<option value="' + p.id + '">Prog ' + (studentPrograms.indexOf(p) + 1) + ' — ' + esc(p.name) + '</option>'; }).join('') +
+          '</select></div>' +
+          '<button class="btn btn-ghost" id="copy-diet-btn">Copier la diète ici</button>' +
+        '</div>'
+      : '';
+
+    el.innerHTML = programBarHtml(program) + objectiveCard + copyCard + '<div id="diet-days"></div>' +
       '<div class="add-row">' +
       '<div class="mini-field"><label>Type de jour</label><select id="new-day-type"><option value="training">Jour d\'entraînement</option><option value="off">Jour off</option><option value="diet1">Diète 1</option><option value="diet2">Diète 2</option></select></div>' +
       '<button class="btn" id="add-day-btn">+ Ajouter un jour</button></div>' +
@@ -1480,6 +1577,25 @@
         toast((e && e.message) || 'Erreur pendant la création des diètes.', true);
         autoBtn.disabled = false;
         autoBtn.textContent = 'Générer des diètes automatiquement';
+      }
+    });
+    const copyBtn = document.getElementById('copy-diet-btn');
+    if (copyBtn) copyBtn.addEventListener('click', async function(){
+      const srcId = document.getElementById('copy-diet-src').value;
+      const srcProg = studentPrograms.find(function(p){ return p.id === srcId; });
+      const srcLabel = 'Prog ' + (studentPrograms.indexOf(srcProg) + 1) + ' — ' + (srcProg ? srcProg.name : '');
+      if (days && days.length && !confirm('Ce programme a déjà des jours de diète. La diète de « ' + srcLabel + ' » sera ajoutée à la suite (rien n\'est supprimé). Continuer ?')) return;
+      copyBtn.disabled = true;
+      copyBtn.textContent = 'Copie en cours…';
+      try {
+        const res = await copyDietFromProgram(srcId, program);
+        if (!res.days) { toast('Ce programme n\'a pas encore de diète à copier.', true); copyBtn.disabled = false; copyBtn.textContent = 'Copier la diète ici'; return; }
+        toast('Diète copiée : ' + res.days + (res.days > 1 ? ' jours' : ' jour') + ', ' + res.meals + ' repas, ' + res.items + ' aliments.');
+        loadTabContent();
+      } catch (e) {
+        toast((e && e.message) || 'Erreur pendant la copie de la diète.', true);
+        copyBtn.disabled = false;
+        copyBtn.textContent = 'Copier la diète ici';
       }
     });
     const daysWrap = document.getElementById('diet-days');
