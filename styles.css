@@ -131,6 +131,9 @@ select.mini-input,.mini-field select,select.field-input,.auth-field select{appea
 .food-card.sortable:hover .drag-grip,.meal-item:hover .drag-grip{opacity:1;color:var(--accent);}
 .food-card.is-dragging{cursor:grabbing;border-color:var(--accent);box-shadow:0 24px 54px rgba(0,0,0,0.6),0 0 0 1px var(--accent);opacity:.96;}
 .meal-item{cursor:grab;}
+.ex-item{cursor:grab;}
+.ex-item:hover .drag-grip{opacity:1;color:var(--accent);}
+.ex-item.is-dragging{background:var(--surface-2);border:1px solid var(--accent) !important;border-radius:12px;padding-left:12px !important;padding-right:12px !important;box-shadow:0 18px 40px rgba(0,0,0,0.55);cursor:grabbing;}
 .meal-item.is-dragging{background:var(--surface-2);border:1px solid var(--accent) !important;border-radius:10px;padding-left:10px !important;padding-right:10px !important;box-shadow:0 18px 40px rgba(0,0,0,0.55);}
 .food-placeholder{border:2px dashed rgba(247,199,37,0.55);border-radius:var(--radius-lg);background:rgba(247,199,37,0.06);}
 .cat-tag{font-size:10px;font-weight:600;padding:3px 9px;border-radius:999px;background:var(--surface-3);color:var(--text-dim);text-transform:uppercase;letter-spacing:0.05em;white-space:nowrap;flex:none;}

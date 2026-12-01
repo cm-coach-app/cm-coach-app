@@ -1007,8 +1007,9 @@
       }
       const sColor = supersetColor[ex.id];
       const groupMates = groupFor(ex).filter(function(e){ return e.id !== ex.id; });
-      html += '<div class="row" style="flex-direction:column;align-items:stretch;gap:6px;' + (sColor ? 'border-left:3px solid ' + sColor + ';padding-left:8px;' : '') + '">' +
+      html += '<div class="row ex-item" data-id="' + ex.id + '" data-order="' + (ex.exercise_order != null ? ex.exercise_order : '') + '" style="flex-direction:column;align-items:stretch;gap:6px;' + (sColor ? 'border-left:3px solid ' + sColor + ';padding-left:8px;' : '') + '">' +
         '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+        '<span class="drag-grip" title="Maintiens et glisse pour changer l\'ordre des exercices"><svg width="12" height="16" viewBox="0 0 12 16" fill="currentColor" aria-hidden="true"><circle cx="3" cy="3" r="1.5"/><circle cx="9" cy="3" r="1.5"/><circle cx="3" cy="8" r="1.5"/><circle cx="9" cy="8" r="1.5"/><circle cx="3" cy="13" r="1.5"/><circle cx="9" cy="13" r="1.5"/></svg></span>' +
         (photo ? '<a href="' + esc(photo.photo_url) + '" target="_blank" rel="noopener" title="Voir la photo de la plaque" style="width:30px;height:30px;border-radius:7px;overflow:hidden;flex:none;border:1px solid var(--border);"><img src="' + esc(photo.photo_url) + '" style="width:100%;height:100%;object-fit:cover;"></a>' : '<span title="Pas de photo" style="width:30px;height:30px;border-radius:7px;flex:none;border:1px solid var(--border);background:var(--surface-3);display:flex;align-items:center;justify-content:center;"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="color:var(--text-faint);"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg></span>') +
         '<input class="mini-input ex-name" data-id="' + ex.id + '" type="text" value="' + esc(ex.name) + '" style="flex:1;min-width:120px;font-weight:600;">' +
         (ex.youtube_url ? '<a href="' + esc(ex.youtube_url) + '" target="_blank" rel="noopener" title="Voir la vidéo" style="color:var(--accent);flex:none;font-size:15px;text-decoration:none;">▶</a>' : '') +
@@ -1048,6 +1049,27 @@
       '<button class="btn add-ex-btn" style="padding:9px 16px;">+ Ajouter</button></div>';
     body.innerHTML = html;
     renderSessionComment(body, session);
+
+    // Changer l'ordre des exercices en les glissant (l'élève voit le même ordre).
+    async function saveExerciseOrder(ids){
+      const changes = [];
+      ids.forEach(function(id, idx){
+        const el = body.querySelector('.ex-item[data-id="' + id + '"]');
+        if (el && String(el.dataset.order) !== String(idx + 1)) changes.push({ id: id, n: idx + 1, el: el });
+      });
+      const results = await Promise.all(changes.map(function(c){
+        return supabaseClient.from('exercises').update({ exercise_order: c.n }).eq('id', c.id).select('id');
+      }));
+      const failed = results.find(function(r){ return r.error || !r.data || !r.data.length; });
+      if (failed) {
+        toast((failed.error && failed.error.message) || 'Ordre non enregistré : modification refusée.', true);
+        await renderExercises(body, session, onUpdate);
+        return;
+      }
+      changes.forEach(function(c){ c.el.dataset.order = c.n; });
+      toast('Ordre des exercices enregistré.');
+    }
+    makeSortable(body, '.ex-item', saveExerciseOrder, { ignore: 'input,select,textarea,button,a,label' });
 
     body.querySelectorAll('.ex-duration, .ex-speed, .ex-incline').forEach(function(input){
       input.addEventListener('change', async function(){
